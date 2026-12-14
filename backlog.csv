@@ -1,6 +1,6 @@
 id,title,status,priority,owner,spec,est_tokens,actual_tokens,notes
 VC-006,Project skeleton and npm run check,done,P1,,docs/specs/VC-006.md,150,141,"Vite + React + TS strict, ESLint/Prettier, Vitest, Playwright; npm run check = lint + typecheck + unit tests"
-VC-007,Load MusicXML and list parts,refined,P1,,docs/specs/VC-007.md,175,,"Import .musicxml/.mxl, parse notes per part (pitch, duration, bar, lyrics), let user pick their part"
+VC-007,Load MusicXML and list parts,ready,P1,,docs/specs/VC-007.md,175,,"Import .musicxml/.mxl, parse notes per part (pitch, duration, bar, lyrics), let user pick their part"
 VC-008,Play a selected part,idea,P1,,,,,"Synthesize one part with Web Audio, with tempo control"
 VC-009,Mic permission and headphones prompt,idea,P1,,,,,"Ask for mic access, handle allow/deny/unsupported, tell user to wear headphones"
 VC-010,Live pitch detection,idea,P1,,,,,"Pure TS pitch detector, tested with generated sine waves"
