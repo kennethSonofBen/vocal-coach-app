@@ -16,6 +16,7 @@ Read `backlog.csv` and show the items grouped by status, in lifecycle order (in-
 Append a row with the next unused id (one higher than the largest existing id), the given title, status `idea`, priority `P2` unless the user said otherwise, and empty owner, spec, est_tokens and actual_tokens. Ask for a one-line note only if the title is unclear. Run `node scripts/check-backlog.mjs` and show the new row.
 
 **`refine <id>`: get a spec written.**
+
 1. Check the item exists and is `idea` or `refined`. Otherwise say why it can't be refined.
 2. Set its owner to `planner`.
 3. Delegate to the `planner` subagent with the item id and title.

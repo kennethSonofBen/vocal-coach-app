@@ -5,7 +5,17 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
-const HEADER = ['id', 'title', 'status', 'priority', 'owner', 'spec', 'est_tokens', 'actual_tokens', 'notes'];
+const HEADER = [
+  'id',
+  'title',
+  'status',
+  'priority',
+  'owner',
+  'spec',
+  'est_tokens',
+  'actual_tokens',
+  'notes',
+];
 const TOKENS_PATTERN = /^\d+$/; // whole thousands of tokens, e.g. 120 = ~120k
 const STATUSES = ['idea', 'refined', 'ready', 'in-progress', 'review', 'done', 'blocked'];
 const NEEDS_SPEC = ['refined', 'ready', 'in-progress', 'review', 'done'];
@@ -70,15 +80,20 @@ lines.slice(1).forEach((line, i) => {
   const row = Object.fromEntries(HEADER.map((h, j) => [h, cells[j].trim()]));
 
   if (!ID_PATTERN.test(row.id)) errors.push(`line ${n}: id "${row.id}" must look like VC-001`);
-  else if (seen.has(row.id)) errors.push(`line ${n}: duplicate id ${row.id} (first on line ${seen.get(row.id)})`);
+  else if (seen.has(row.id))
+    errors.push(`line ${n}: duplicate id ${row.id} (first on line ${seen.get(row.id)})`);
   else seen.set(row.id, n);
 
   if (!row.title) errors.push(`line ${n}: ${row.id} has no title`);
   if (!STATUSES.includes(row.status)) {
-    errors.push(`line ${n}: ${row.id} status "${row.status}" must be one of ${STATUSES.join(', ')}`);
+    errors.push(
+      `line ${n}: ${row.id} status "${row.status}" must be one of ${STATUSES.join(', ')}`,
+    );
   }
   if (!PRIORITIES.includes(row.priority)) {
-    errors.push(`line ${n}: ${row.id} priority "${row.priority}" must be one of ${PRIORITIES.join(', ')}`);
+    errors.push(
+      `line ${n}: ${row.id} priority "${row.priority}" must be one of ${PRIORITIES.join(', ')}`,
+    );
   }
   if (NEEDS_SPEC.includes(row.status)) {
     if (!row.spec) errors.push(`line ${n}: ${row.id} is ${row.status} but has no spec`);
@@ -89,7 +104,9 @@ lines.slice(1).forEach((line, i) => {
   for (const col of ['est_tokens', 'actual_tokens']) {
     const v = row[col];
     if (v && (!TOKENS_PATTERN.test(v) || Number(v) === 0)) {
-      errors.push(`line ${n}: ${row.id} ${col} "${v}" must be a positive whole number of thousands (e.g. 120)`);
+      errors.push(
+        `line ${n}: ${row.id} ${col} "${v}" must be a positive whole number of thousands (e.g. 120)`,
+      );
     }
   }
   if (NEEDS_SPEC.includes(row.status) && !row.est_tokens) {

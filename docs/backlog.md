@@ -4,17 +4,17 @@ All work for this project is tracked in [`backlog.csv`](../backlog.csv) at the r
 
 ## Columns
 
-| Column | Meaning |
-|---|---|
-| `id` | `VC-001`, `VC-002`, … Assigned in order, never reused |
-| `title` | Short name of the item |
-| `status` | See the lifecycle below |
-| `priority` | `P1` (do first), `P2`, `P3` |
-| `owner` | Who holds the item right now (`kenneth`, `planner`, `implementer`, `test-writer`, `reviewer`), empty if free |
-| `spec` | Path to `docs/specs/<id>.md`. Required from `refined` on |
-| `est_tokens` | Estimated total tokens for every agent run on the item, in thousands (`120` = ~120k). Set by the `planner`; required from `refined` on |
-| `actual_tokens` | Actual total tokens used by every agent run on the item, in thousands. Required at `done`. See [Token estimates](#token-estimates) |
-| `notes` | One line: context, or why it is blocked |
+| Column          | Meaning                                                                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`            | `VC-001`, `VC-002`, … Assigned in order, never reused                                                                                  |
+| `title`         | Short name of the item                                                                                                                 |
+| `status`        | See the lifecycle below                                                                                                                |
+| `priority`      | `P1` (do first), `P2`, `P3`                                                                                                            |
+| `owner`         | Who holds the item right now (`kenneth`, `planner`, `implementer`, `test-writer`, `reviewer`), empty if free                           |
+| `spec`          | Path to `docs/specs/<id>.md`. Required from `refined` on                                                                               |
+| `est_tokens`    | Estimated total tokens for every agent run on the item, in thousands (`120` = ~120k). Set by the `planner`; required from `refined` on |
+| `actual_tokens` | Actual total tokens used by every agent run on the item, in thousands. Required at `done`. See [Token estimates](#token-estimates)     |
+| `notes`         | One line: context, or why it is blocked                                                                                                |
 
 Keep every cell on one line. Details and acceptance criteria belong in the spec file, not the CSV. Quote a cell with `"…"` if it contains a comma.
 
@@ -25,15 +25,15 @@ idea → refined → ready → in-progress → review → done
                       (any of these can go to blocked, and back)
 ```
 
-| Status | Meaning | Who moves it here |
-|---|---|---|
-| `idea` | Raw request, not yet specified | Anyone |
-| `refined` | Spec written in `docs/specs/` with acceptance criteria, and `est_tokens` set | `planner` |
-| `ready` | Approved to be built | **Owner only** |
-| `in-progress` | Being built and tested | Main session, when work starts |
-| `review` | Built and tested, waiting for review | `implementer` / `test-writer` |
-| `done` | Reviewer approved, work committed, `actual_tokens` recorded | `reviewer` |
-| `blocked` | Can't continue; reason in `notes` | Anyone |
+| Status        | Meaning                                                                      | Who moves it here              |
+| ------------- | ---------------------------------------------------------------------------- | ------------------------------ |
+| `idea`        | Raw request, not yet specified                                               | Anyone                         |
+| `refined`     | Spec written in `docs/specs/` with acceptance criteria, and `est_tokens` set | `planner`                      |
+| `ready`       | Approved to be built                                                         | **Owner only**                 |
+| `in-progress` | Being built and tested                                                       | Main session, when work starts |
+| `review`      | Built and tested, waiting for review                                         | `implementer` / `test-writer`  |
+| `done`        | Reviewer approved, work committed, `actual_tokens` recorded                  | `reviewer`                     |
+| `blocked`     | Can't continue; reason in `notes`                                            | Anyone                         |
 
 ## Token estimates
 
