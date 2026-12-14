@@ -1,54 +1,75 @@
 # Vocal coach app
 
-A web app for practising your part in a choir or ensemble piece. Load a score, pick your part and play it back at a comfortable tempo. Live pitch feedback from the microphone is on the way.
+A browser app for practising your part in a piece of choral or ensemble music. You load a score, pick the part you sing, and the app will play it, listen to you through the microphone and give live pitch feedback.
 
 ## What it does today
 
-- **Open a score:** load a MusicXML file (`.musicxml`, `.xml`) or a compressed `.mxl` file, such as a MuseScore export. The app detects the format from the file's contents, not its name.
-- **Pick your part:** each part is listed with its note count and range, for example "Tenor: 5 notes, G3–E4". If only one part has notes, it is picked for you. Notes are read as they sound, so transposing parts and the octave-down tenor clef come out right.
-- **Play your part:** Play, Pause/Resume and Stop, with a tempo slider from 50% to 100% of the written tempo and the current bar number shown. Notes are played with a synthesized "ah" voice with gentle vibrato.
+- Opens a score exported from a notation app: `.musicxml`, `.xml` or compressed `.mxl`.
+- Lists the score's parts (for example Soprano, Alto, Tenor, Bass) and lets you pick yours.
+- Parses each part into one plain data model (pitch, timing, bars, lyrics, tempo) for the features below to share.
+- Plays your part with Play, Pause/Resume and Stop, a tempo slider from 50% to 100% of the written tempo, and the current bar number. Notes are sung by a synthesized "ah" voice with gentle vibrato.
 
-### Current limits
+For now, playback follows the written order (repeats are not expanded), and when two voices share a staff both are played.
 
-- Repeats are not expanded, so playback follows the written order (VC-018).
-- When two voices share a staff, for example Soprano and Alto, both are played (VC-017).
-- Microphone input, pitch detection and scoring are not built yet (VC-009 to VC-011).
+## Planned
+
+The full list, with status and priority, is in [`backlog.csv`](backlog.csv). The main items are:
+
+- Microphone permission, with a prompt to wear headphones
+- Live pitch detection, written in plain TypeScript
+- Score your singing against the notes that are playing
+- Mix in the other parts, raising their volume as you improve
+- Loop a range of bars
+- Pick one voice within a shared staff, and play repeats in performed order
+- Later: scan printed sheet music (OMR)
 
 ## Getting started
 
-You need Node.js 22 or later.
+You need Node.js 22 or newer.
 
 ```sh
 npm install
-npm run dev
+npm run dev        # start the app at http://localhost:5173
 ```
 
-Then open the URL that Vite prints, usually http://localhost:5173, and choose **Open score**.
+| Command             | What it does                                                    |
+| ------------------- | --------------------------------------------------------------- |
+| `npm run dev`       | Vite dev server                                                 |
+| `npm run build`     | Typecheck and build to `dist/`                                  |
+| `npm run check`     | Lint, format check, typecheck and unit tests. Run before commit |
+| `npm test`          | Unit tests once with Vitest (`npm run test:watch` to watch)     |
+| `npm run e2e`       | Playwright smoke tests in Chromium (starts the dev server)      |
+| `npm run format`    | Format everything with Prettier                                 |
+| `npm run lint`      | ESLint                                                          |
+| `npm run typecheck` | TypeScript, no output                                           |
 
-## Scripts
+The first time you run `npm run e2e`, install the browser with `npx playwright install chromium`.
 
-| Command           | What it does                                                          |
-| ----------------- | --------------------------------------------------------------------- |
-| `npm run dev`     | Start the Vite dev server                                             |
-| `npm run build`   | Type-check and build for production into `dist/`                      |
-| `npm run preview` | Serve the production build                                            |
-| `npm run check`   | Lint, format check, type-check and unit tests (run before committing) |
-| `npm test`        | Run the unit tests once (`npm run test:watch` to watch)               |
-| `npm run e2e`     | Run the Playwright end-to-end tests in Chromium                       |
-| `npm run format`  | Format all files with Prettier                                        |
+CI (GitHub Actions, [`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs `check`, the build and `e2e` on pushes to `main` and on pull requests.
 
-CI in GitHub Actions runs `check`, `build` and `e2e` on every push to `main` and on pull requests.
+## Stack and layout
 
-## Project layout
+TypeScript (strict), React and Vite. Vitest and Testing Library for unit tests, Playwright for end-to-end tests, ESLint and Prettier for style. `fflate` unzips `.mxl` files.
 
-- `src/score/`: MusicXML and `.mxl` loading and parsing into a plain data model (pure functions)
-- `src/audio/`: tempo map, note scheduling, playback clock and the Web Audio part player
-- `src/features/`: React UI (score picker, playback controls)
+- `src/score/`: MusicXML and `.mxl` parsing, as pure functions
+- `src/audio/`: tempo map, note scheduling and the playback clock as pure functions, plus the Web Audio part player
+- `src/features/`: React UI
 - `e2e/`: Playwright tests and fixtures
 - `docs/specs/`: one spec per backlog item
 
-Tech: TypeScript (strict), React, Vite, the Web Audio API, Vitest with Testing Library, Playwright, ESLint and Prettier. The only runtime dependency beyond React is `fflate`, used to unzip `.mxl` files.
+Audio logic stays in pure functions, separate from React. Automated runs have no microphone, so audio code is tested with generated signals such as a sine wave at a known frequency.
 
-## How work is organised
+## How work gets done
 
-Work is tracked in [`backlog.csv`](backlog.csv), with the rules in [`docs/backlog.md`](docs/backlog.md). Each item moves from idea to refined, ready, in progress, review and done. Claude Code agents in `.claude/agents/` do the work: `planner` writes the spec, `implementer` builds it, `test-writer` tests it against the acceptance criteria and `reviewer` checks it. Only the owner approves items to `ready`. See [`CLAUDE.md`](CLAUDE.md) for the project rules.
+The project is also a place to practise agentic workflows with [Claude Code](https://claude.com/claude-code). Work is tracked in [`backlog.csv`](backlog.csv); the rules are in [`docs/backlog.md`](docs/backlog.md). Each item moves through `idea → refined → ready → in-progress → review → done`.
+
+Four subagents in [`.claude/agents/`](.claude/agents/) do the work:
+
+- **planner** turns an idea into a spec in `docs/specs/` with acceptance criteria and a token estimate.
+- **implementer** builds a `ready` item, staying within its spec.
+- **test-writer** writes tests from the spec's acceptance criteria.
+- **reviewer** checks the change against the spec and marks it `done`.
+
+Only the owner moves an item to `ready`, and only the main session edits `backlog.csv`. In Claude Code, `/backlog` shows the board, `/backlog add <title>` adds an idea and `/backlog refine <id>` asks the planner for a spec. Check the file with `node scripts/check-backlog.mjs`.
+
+See [`CLAUDE.md`](CLAUDE.md) for the full project rules.
