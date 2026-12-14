@@ -33,6 +33,7 @@ A Claude Code hook in `.claude/settings.json` (`SubagentStop`) runs `scripts/for
 - No microphone exists in automated runs: test audio code with generated signals (e.g. a sine wave at a known frequency).
 - Every feature comes with tests. Run `npm run check` before committing.
 - Don't add dependencies a spec doesn't call for.
+- CI (`.github/workflows/ci.yml`) runs `check` (lint, format, typecheck, unit tests, build) and `e2e` on pushes to `main` and on PRs.
 
 ## Agents and backlog
 
