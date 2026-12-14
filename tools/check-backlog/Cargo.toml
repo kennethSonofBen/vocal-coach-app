@@ -1,0 +1,8 @@
+[package]
+name = "check-backlog"
+version = "0.1.0"
+edition = "2021"
+description = "Validates the project backlog (backlog.csv)"
+publish = false
+
+[dependencies]
