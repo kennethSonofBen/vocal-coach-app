@@ -9,4 +9,4 @@ VC-012,Mix in other parts,idea,P2,,,,,"Play all parts together with per-part vol
 VC-013,Progressive accompaniment,idea,P2,,,,,"Raise other parts' volume as user passes threshold (e.g. 80% notes hit per run); stages 0/25/50/100%; maybe fade own part last"
 VC-014,Loop a bar range,idea,P2,,,,,"Practise a chosen passage, e.g. bars 17-24, on repeat"
 VC-015,Scan sheet music (OMR),idea,P3,,,,,"Research: photo/PDF to MusicXML via OMR service or backend; until then users can convert with external apps"
-VC-016,Run CI pipeline in GitHub Actions,in-progress,P1,implementer,docs/specs/VC-016.md,90,,"Top priority: GitHub Actions workflow on push/PR running npm ci, npm run check and Playwright e2e"
+VC-016,Run CI pipeline in GitHub Actions,done,P1,,docs/specs/VC-016.md,90,64,"Top priority: GitHub Actions workflow on push/PR running npm ci, npm run check and Playwright e2e"
