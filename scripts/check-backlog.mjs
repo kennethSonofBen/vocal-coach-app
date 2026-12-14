@@ -5,7 +5,8 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
-const HEADER = ['id', 'title', 'status', 'priority', 'owner', 'spec', 'notes'];
+const HEADER = ['id', 'title', 'status', 'priority', 'owner', 'spec', 'est_tokens', 'actual_tokens', 'notes'];
+const TOKENS_PATTERN = /^\d+$/; // whole thousands of tokens, e.g. 120 = ~120k
 const STATUSES = ['idea', 'refined', 'ready', 'in-progress', 'review', 'done', 'blocked'];
 const NEEDS_SPEC = ['refined', 'ready', 'in-progress', 'review', 'done'];
 const PRIORITIES = ['P1', 'P2', 'P3'];
@@ -84,6 +85,18 @@ lines.slice(1).forEach((line, i) => {
     else if (!existsSync(resolve(root, row.spec))) {
       errors.push(`line ${n}: ${row.id} spec file not found: ${row.spec}`);
     }
+  }
+  for (const col of ['est_tokens', 'actual_tokens']) {
+    const v = row[col];
+    if (v && (!TOKENS_PATTERN.test(v) || Number(v) === 0)) {
+      errors.push(`line ${n}: ${row.id} ${col} "${v}" must be a positive whole number of thousands (e.g. 120)`);
+    }
+  }
+  if (NEEDS_SPEC.includes(row.status) && !row.est_tokens) {
+    errors.push(`line ${n}: ${row.id} is ${row.status} but has no est_tokens`);
+  }
+  if (row.status === 'done' && !row.actual_tokens) {
+    errors.push(`line ${n}: ${row.id} is done but has no actual_tokens`);
   }
   if (row.status === 'blocked' && !row.notes) {
     errors.push(`line ${n}: ${row.id} is blocked but notes don't say why`);

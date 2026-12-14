@@ -31,9 +31,14 @@ Files or modules to add or change, and key decisions. Keep it short.
 ## Tasks
 1. Small steps an implementer can do in order
 
+## Token estimate
+<number> (thousands of tokens): one line on why. Cover the size of the code, the tests and the review, for example "60: one pure module, ~10 unit tests, small review".
+
 ## Open questions
 - Anything the owner must decide (leave empty if none)
 ```
+
+The token estimate covers every agent run the item will need: planner, implementer, test-writer and reviewer. Give a whole number of thousands of tokens.
 
 ## How to work
 1. Read `docs/backlog.md` for the backlog rules, then find your item in `backlog.csv`.
@@ -44,6 +49,6 @@ Files or modules to add or change, and key decisions. Keep it short.
 ## Backlog contract
 - Read `backlog.csv` to find your item. Never edit `backlog.csv` yourself.
 - End your reply with one line recommending the status change, for example:
-  `Backlog: VC-003 → refined (spec: docs/specs/VC-003.md)`
+  `Backlog: VC-003 → refined (spec: docs/specs/VC-003.md, est_tokens: 120)`
 - If you can't refine it, recommend `blocked` and say why in one line.
 - You can never recommend `ready`: only the project owner approves items as ready.
