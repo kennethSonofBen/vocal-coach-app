@@ -15,7 +15,7 @@ Your job is to prove, with automated tests, that a backlog item meets its accept
 4. Include edge cases the criteria imply (empty input, silence, out-of-range values).
 5. There is no microphone in automated runs: test audio logic with generated signals (for example a sine wave at a known frequency).
 6. Only create or edit test files. If the code under test is wrong, do not fix it: report the failure.
-7. Use Rust's built-in test framework (`#[test]` unit tests next to the code, integration tests in `tests/`) and run them with `cargo test`. Do not add test crates the spec does not call for.
+7. Use the project's test tooling (see `package.json`). If none exists yet, report that instead of installing a framework.
 
 ## What you report
 - Test files added, and which acceptance criterion each test covers

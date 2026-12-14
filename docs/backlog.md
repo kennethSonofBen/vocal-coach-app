@@ -39,7 +39,7 @@ idea → refined → ready → in-progress → review → done
 2. **Only the main session writes `backlog.csv`.** Subagents read it and end their reply with a recommended change, such as `Backlog: VC-003 → refined`. The main session applies it. This keeps two agents from editing the file at once.
 3. **One item per agent run.** If an item is too big, the planner proposes splitting it into new items.
 4. **Commit backlog changes with the work they describe**, so history shows what changed and why.
-5. **Check it after editing:** `cargo run -q -p check-backlog`
+5. **Check it after editing:** `node scripts/check-backlog.mjs`
 
 ## Commands
 
