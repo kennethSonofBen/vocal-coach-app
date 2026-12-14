@@ -7,12 +7,14 @@ A browser app for practising your part in a piece of choral or ensemble music. Y
 - Opens a score exported from a notation app: `.musicxml`, `.xml` or compressed `.mxl`.
 - Lists the score's parts (for example Soprano, Alto, Tenor, Bass) and lets you pick yours.
 - Parses each part into one plain data model (pitch, timing, bars, lyrics, tempo) for the features below to share.
+- Plays your part with Play, Pause/Resume and Stop, a tempo slider from 50% to 100% of the written tempo, and the current bar number. Notes are sung by a synthesized "ah" voice with gentle vibrato.
+
+For now, playback follows the written order (repeats are not expanded), and when two voices share a staff both are played.
 
 ## Planned
 
 The full list, with status and priority, is in [`backlog.csv`](backlog.csv). The main items are:
 
-- Play the selected part with Web Audio, with tempo control (in progress)
 - Microphone permission, with a prompt to wear headphones
 - Live pitch detection, written in plain TypeScript
 - Score your singing against the notes that are playing
@@ -50,7 +52,7 @@ CI (GitHub Actions, [`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs
 TypeScript (strict), React and Vite. Vitest and Testing Library for unit tests, Playwright for end-to-end tests, ESLint and Prettier for style. `fflate` unzips `.mxl` files.
 
 - `src/score/`: MusicXML and `.mxl` parsing, as pure functions
-- `src/audio/`: audio and pitch logic, as pure functions
+- `src/audio/`: tempo map, note scheduling and the playback clock as pure functions, plus the Web Audio part player
 - `src/features/`: React UI
 - `e2e/`: Playwright tests and fixtures
 - `docs/specs/`: one spec per backlog item

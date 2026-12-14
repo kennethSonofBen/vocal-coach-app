@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  createPartPlayer,
+  type AudioContextLike,
+  type PartPlayer,
+} from '../../audio/partPlayer.ts';
+import { measureIndexAt } from '../../audio/playbackClock.ts';
+import { buildTempoMap } from '../../audio/tempoMap.ts';
+import type { Score } from '../../score/types.ts';
+
+export type CreatePlayer = (ctx: AudioContextLike, score: Score, partId: string) => PartPlayer;
+
+export interface PlaybackControlsProps {
+  score: Score;
+  partId: string;
+  /** Player factory; tests pass a fake (jsdom has no Web Audio). */
+  createPlayer?: CreatePlayer;
+}
+
+type Status = 'stopped' | 'playing' | 'paused';
+
+const MIN_TEMPO_PERCENT = 50;
+const MAX_TEMPO_PERCENT = 100;
+const TEMPO_STEP_PERCENT = 5;
+
+/** Printed number of the measure at `quarter`. */
+function barAt(score: Score, quarter: number): string | undefined {
+  return score.measures[measureIndexAt(score.measures, quarter)]?.number;
+}
+
+/** Play/Pause/Resume, Stop and a tempo slider for the selected part. */
+export function PlaybackControls({
+  score,
+  partId,
+  createPlayer = createPartPlayer,
+}: PlaybackControlsProps) {
+  const [status, setStatus] = useState<Status>('stopped');
+  const [bar, setBar] = useState<string>();
+  const [tempoPercent, setTempoPercent] = useState(MAX_TEMPO_PERCENT);
+  const [shown, setShown] = useState({ score, partId });
+  const ctxRef = useRef<(AudioContextLike & { close(): Promise<void> }) | undefined>(undefined);
+  const playerRef = useRef<PartPlayer | undefined>(undefined);
+
+  // A new score or part starts in the stopped state (the effect below stops the old player).
+  if (shown.score !== score || shown.partId !== partId) {
+    setShown({ score, partId });
+    setStatus('stopped');
+    setBar(undefined);
+  }
+
+  useEffect(() => {
+    return () => {
+      playerRef.current?.stop();
+      playerRef.current = undefined;
+    };
+  }, [score, partId]);
+
+  useEffect(() => {
+    return () => {
+      void ctxRef.current?.close();
+      ctxRef.current = undefined;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'playing') return;
+    let frame = requestAnimationFrame(function update() {
+      const player = playerRef.current;
+      if (player) setBar(barAt(score, player.positionQuarter()));
+      frame = requestAnimationFrame(update);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [status, score]);
+
+  const part = score.parts.find((p) => p.id === partId);
+  if (!part || part.notes.length === 0) return null;
+
+  const rate = tempoPercent / 100;
+  const bpm = Math.round(buildTempoMap(score.tempos).segments[0].bpm * rate);
+
+  const getPlayer = (): PartPlayer => {
+    if (playerRef.current) return playerRef.current;
+    // Created on the first Play click (a user gesture), so autoplay rules are met.
+    ctxRef.current ??= new AudioContext();
+    const player = createPlayer(ctxRef.current, score, partId);
+    player.setRate(rate);
+    player.onEnded = () => {
+      if (playerRef.current !== player) return;
+      setStatus('stopped');
+      setBar(undefined);
+    };
+    playerRef.current = player;
+    return player;
+  };
+
+  const handlePlayPause = () => {
+    const player = getPlayer();
+    if (status === 'playing') {
+      player.pause();
+      setStatus('paused');
+    } else {
+      void ctxRef.current?.resume();
+      player.play();
+      setStatus('playing');
+    }
+    setBar(barAt(score, player.positionQuarter()));
+  };
+
+  const handleStop = () => {
+    playerRef.current?.stop();
+    setStatus('stopped');
+    setBar(undefined);
+  };
+
+  const handleTempo = (percent: number) => {
+    setTempoPercent(percent);
+    playerRef.current?.setRate(percent / 100);
+  };
+
+  const label = status === 'playing' ? 'Pause' : status === 'paused' ? 'Resume' : 'Play';
+
+  return (
+    <section aria-label="Playback">
+      <button type="button" onClick={handlePlayPause}>
+        {label}
+      </button>{' '}
+      <button type="button" onClick={handleStop} disabled={status === 'stopped'}>
+        Stop
+      </button>
+      <label>
+        Tempo{' '}
+        <input
+          type="range"
+          min={MIN_TEMPO_PERCENT}
+          max={MAX_TEMPO_PERCENT}
+          step={TEMPO_STEP_PERCENT}
+          value={tempoPercent}
+          onChange={(e) => handleTempo(Number(e.target.value))}
+        />
+      </label>
+      <p>{`Tempo: ${tempoPercent}% (${bpm} BPM)`}</p>
+      {status !== 'stopped' && bar !== undefined && <p>{`Bar ${bar}`}</p>}
+    </section>
+  );
+}
