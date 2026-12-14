@@ -1,6 +1,11 @@
 id,title,status,priority,owner,spec,notes
-VC-001,Microphone permission flow,idea,P1,,,Ask for mic access and handle allow/deny/unsupported
-VC-002,Live pitch readout,idea,P1,,,Show the detected frequency while the user sings
-VC-003,Frequency to note name,idea,P1,,,"Map a frequency in Hz to the nearest note (e.g. 440 → A4) and cents off"
-VC-004,Target-note exercise,idea,P2,,,Show a target note and indicate if the user is sharp/flat/on pitch
-VC-005,Accuracy score,idea,P3,,,Score how closely the user held the target note over an attempt
+VC-006,Project skeleton and npm run check,idea,P1,,,"Vite + React + TS strict, ESLint/Prettier, Vitest, Playwright; npm run check = lint + typecheck + unit tests"
+VC-007,Load MusicXML and list parts,idea,P1,,,"Import .musicxml/.mxl, parse notes per part (pitch, duration, bar, lyrics), let user pick their part"
+VC-008,Play a selected part,idea,P1,,,"Synthesize one part with Web Audio, with tempo control"
+VC-009,Mic permission and headphones prompt,idea,P1,,,"Ask for mic access, handle allow/deny/unsupported, tell user to wear headphones"
+VC-010,Live pitch detection,idea,P1,,,"Pure TS pitch detector, tested with generated sine waves"
+VC-011,Score singing against expected notes,idea,P1,,,"Compare sung pitch to the note playing now; hit = within ±50 cents for most of the note, allowing for latency and onset settling"
+VC-012,Mix in other parts,idea,P2,,,"Play all parts together with per-part volume"
+VC-013,Progressive accompaniment,idea,P2,,,"Raise other parts' volume as user passes threshold (e.g. 80% notes hit per run); stages 0/25/50/100%; maybe fade own part last"
+VC-014,Loop a bar range,idea,P2,,,"Practise a chosen passage, e.g. bars 17-24, on repeat"
+VC-015,Scan sheet music (OMR),idea,P3,,,"Research: photo/PDF to MusicXML via OMR service or backend; until then users can convert with external apps"
