@@ -1,0 +1,362 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LEAD_SEC, type PartPlayer } from '../../audio/partPlayer.ts';
+import type { Note, Score } from '../../score/types.ts';
+import { FakeAudioContext } from '../../test/fakeAudioContext.ts';
+import { PlaybackControls } from './PlaybackControls.tsx';
+
+const note = (midi: number, startQuarter: number, durationQuarter: number): Note => ({
+  midi,
+  startQuarter,
+  durationQuarter,
+  measureIndex: 0,
+  voice: '1',
+  staff: 1,
+  chord: false,
+  lyrics: [],
+});
+
+/** 80 BPM; printed bar numbers differ from indices (pickup "0", then "1", "12a"). */
+const score: Score = {
+  parts: [
+    { id: 'P1', name: 'Tenor', notes: [note(55, 0, 9)] },
+    { id: 'P2', name: 'Bass', notes: [note(43, 0, 9)] },
+    { id: 'E', name: 'Empty', notes: [] },
+  ],
+  measures: [
+    { index: 0, number: '0', startQuarter: 0, durationQuarter: 1 },
+    { index: 1, number: '1', startQuarter: 1, durationQuarter: 4 },
+    { index: 2, number: '12a', startQuarter: 5, durationQuarter: 4 },
+  ],
+  tempos: [{ startQuarter: 0, bpm: 80 }],
+};
+
+function fakePlayer() {
+  let position = 0;
+  const calls: string[] = [];
+  const player = {
+    calls,
+    play: vi.fn(() => void calls.push('play')),
+    pause: vi.fn(() => void calls.push('pause')),
+    stop: vi.fn(() => {
+      calls.push('stop');
+      position = 0;
+    }),
+    setRate: vi.fn((r: number) => void calls.push(`setRate ${r}`)),
+    positionQuarter: () => position,
+    isPlaying: () => false,
+    isPaused: () => false,
+    onEnded: undefined as (() => void) | undefined,
+    moveTo: (q: number) => (position = q),
+  } satisfies PartPlayer & { moveTo(q: number): void; calls: string[] };
+  return player;
+}
+
+/** FakeAudioContext that remembers every instance the component creates. */
+let contexts: FakeAudioContext[] = [];
+class RecordingAudioContext extends FakeAudioContext {
+  constructor() {
+    super();
+    contexts.push(this);
+  }
+}
+
+/** Pending animation frames by id; cancelAnimationFrame removes them like the browser. */
+let frames = new Map<number, FrameRequestCallback>();
+let nextFrame = 1;
+const runFrame = () =>
+  act(() => {
+    const pending = [...frames.values()];
+    frames = new Map();
+    pending.forEach((f) => f(0));
+  });
+
+const button = (name: string) => screen.getByRole('button', { name });
+const click = (name: string) => fireEvent.click(button(name));
+const renderWith = (player: ReturnType<typeof fakePlayer>, s = score, partId = 'P1') =>
+  render(<PlaybackControls score={s} partId={partId} createPlayer={() => player} />);
+
+beforeEach(() => {
+  frames = new Map();
+  contexts = [];
+  vi.stubGlobal('AudioContext', RecordingAudioContext);
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => {
+    frames.set(nextFrame, f);
+    return nextFrame++;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('AC UI: controls shown for a selected part', () => {
+  it('shows Play, a disabled Stop, the Tempo slider and the tempo text', () => {
+    renderWith(fakePlayer());
+    expect(button('Play')).toBeEnabled();
+    expect(button('Stop')).toBeDisabled();
+    const slider = screen.getByLabelText('Tempo');
+    expect(slider).toHaveAttribute('type', 'range');
+    expect(slider).toHaveAttribute('min', '50');
+    expect(slider).toHaveAttribute('max', '100');
+    expect(slider).toHaveAttribute('step', '5');
+    expect(slider).toHaveValue('100');
+    expect(screen.getByText('Tempo: 100% (80 BPM)')).toBeInTheDocument();
+    expect(screen.queryByText(/^Bar /)).not.toBeInTheDocument();
+  });
+
+  it('uses 120 BPM when the score has no tempo mark', () => {
+    renderWith(fakePlayer(), { ...score, tempos: [] });
+    expect(screen.getByText('Tempo: 100% (120 BPM)')).toBeInTheDocument();
+  });
+
+  it('uses the first tempo mark and rounds to a whole BPM', () => {
+    renderWith(fakePlayer(), {
+      ...score,
+      tempos: [
+        { startQuarter: 0, bpm: 75 },
+        { startQuarter: 4, bpm: 140 },
+      ],
+    });
+    fireEvent.change(screen.getByLabelText('Tempo'), { target: { value: '55' } });
+    expect(screen.getByText('Tempo: 55% (41 BPM)')).toBeInTheDocument(); // 41.25
+  });
+
+  it('shows nothing for a part with no notes or an unknown part', () => {
+    const { unmount } = renderWith(fakePlayer(), score, 'E');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Tempo')).not.toBeInTheDocument();
+    unmount();
+    renderWith(fakePlayer(), score, 'nope');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('AC UI: Play, Pause, Resume, Stop', () => {
+  it('Play calls play() and becomes Pause; Stop is enabled', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    expect(player.play).toHaveBeenCalledTimes(1);
+    expect(button('Pause')).toBeInTheDocument();
+    expect(button('Stop')).toBeEnabled();
+  });
+
+  it('Pause calls pause(), becomes Resume and keeps the paused bar', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    player.moveTo(2);
+    runFrame();
+    click('Pause');
+    expect(player.pause).toHaveBeenCalledTimes(1);
+    expect(button('Resume')).toBeInTheDocument();
+    expect(screen.getByText('Bar 1')).toBeInTheDocument();
+    player.moveTo(7); // frames while paused must not move the bar
+    runFrame();
+    expect(screen.getByText('Bar 1')).toBeInTheDocument();
+  });
+
+  it('Resume calls play() again and becomes Pause', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    click('Pause');
+    click('Resume');
+    expect(player.play).toHaveBeenCalledTimes(2);
+    expect(player.calls.filter((c) => c === 'stop')).toHaveLength(0);
+    expect(button('Pause')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['playing', ['Play']],
+    ['paused', ['Play', 'Pause']],
+  ])('Stop while %s calls stop(), shows Play, disables Stop, hides the bar', (_, steps) => {
+    const player = fakePlayer();
+    renderWith(player);
+    steps.forEach(click);
+    click('Stop');
+    expect(player.stop).toHaveBeenCalledTimes(1);
+    expect(button('Play')).toBeInTheDocument();
+    expect(button('Stop')).toBeDisabled();
+    expect(screen.queryByText(/^Bar /)).not.toBeInTheDocument();
+  });
+});
+
+describe('AC UI: Bar N', () => {
+  it('shows the printed measure number of the position, updated on animation frames', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    expect(screen.getByText('Bar 0')).toBeInTheDocument();
+    player.moveTo(1.5);
+    runFrame();
+    expect(screen.getByText('Bar 1')).toBeInTheDocument();
+    player.moveTo(6);
+    runFrame();
+    expect(screen.getByText('Bar 12a')).toBeInTheDocument();
+    expect(screen.queryByText('Bar 2')).not.toBeInTheDocument();
+  });
+
+  it('is not shown when stopped', () => {
+    renderWith(fakePlayer());
+    expect(screen.queryByText(/^Bar /)).not.toBeInTheDocument();
+  });
+});
+
+describe('AC UI: tempo slider', () => {
+  it('50% while playing shows "Tempo: 50% (40 BPM)" and calls setRate(0.5)', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    fireEvent.change(screen.getByLabelText('Tempo'), { target: { value: '50' } });
+    expect(screen.getByText('Tempo: 50% (40 BPM)')).toBeInTheDocument();
+    expect(player.setRate).toHaveBeenLastCalledWith(0.5);
+    expect(button('Pause')).toBeInTheDocument();
+  });
+
+  it('50% while stopped (after a Stop) calls setRate(0.5)', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    click('Stop');
+    fireEvent.change(screen.getByLabelText('Tempo'), { target: { value: '50' } });
+    expect(screen.getByText('Tempo: 50% (40 BPM)')).toBeInTheDocument();
+    expect(player.setRate).toHaveBeenLastCalledWith(0.5);
+  });
+
+  it('50% before the first Play is applied to the player before it plays', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    fireEvent.change(screen.getByLabelText('Tempo'), { target: { value: '50' } });
+    expect(screen.getByText('Tempo: 50% (40 BPM)')).toBeInTheDocument();
+    click('Play');
+    const playAt = player.calls.indexOf('play');
+    expect(player.calls.slice(0, playAt)).toContain('setRate 0.5');
+  });
+});
+
+describe('AC UI: onEnded', () => {
+  it('returns the button to Play, disables Stop and hides the bar', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    act(() => player.onEnded?.());
+    expect(button('Play')).toBeInTheDocument();
+    expect(button('Stop')).toBeDisabled();
+    expect(screen.queryByText(/^Bar /)).not.toBeInTheDocument();
+  });
+});
+
+describe('AC UI: with the real player and a fake AudioContext', () => {
+  const sixty: Score = {
+    ...score,
+    parts: [{ id: 'P1', name: 'Tenor', notes: [note(60, 0, 2), note(64, 3, 1)] }],
+    tempos: [{ startQuarter: 0, bpm: 60 }],
+  };
+
+  it('creates the AudioContext lazily on the first Play, resumes it, closes it on unmount', () => {
+    const { unmount } = render(<PlaybackControls score={sixty} partId="P1" />);
+    expect(contexts).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Tempo'), { target: { value: '50' } });
+    expect(contexts).toHaveLength(0);
+    click('Play');
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0].resumeCalls).toBeGreaterThan(0);
+    click('Pause');
+    click('Resume');
+    expect(contexts).toHaveLength(1);
+    unmount();
+    expect(contexts[0].closed).toBe(true);
+  });
+
+  it('Resume continues from the paused position', () => {
+    render(<PlaybackControls score={sixty} partId="P1" />);
+    click('Play');
+    const ctx = contexts[0];
+    ctx.advance(LEAD_SEC + 1.5);
+    click('Pause');
+    ctx.advance(10);
+    const before = ctx.noteOscillators().length;
+    click('Resume');
+    const resumed = ctx.noteOscillators().slice(before);
+    expect(resumed.map((o) => o.startTime! - ctx.currentTime - LEAD_SEC)).toEqual([
+      expect.closeTo(0, 9), // rest of the first note
+      expect.closeTo(1.5, 9), // second note, 1.5 quarters after the pause point
+    ]);
+  });
+
+  it('the next Play after Stop starts from the beginning', () => {
+    render(<PlaybackControls score={sixty} partId="P1" />);
+    click('Play');
+    const ctx = contexts[0];
+    ctx.advance(LEAD_SEC + 2.5);
+    click('Pause');
+    click('Stop');
+    ctx.advance(1);
+    const before = ctx.noteOscillators().length;
+    click('Play');
+    const fresh = ctx.noteOscillators().slice(before);
+    expect(fresh).toHaveLength(2);
+    expect(fresh[0].startTime).toBeCloseTo(ctx.currentTime + LEAD_SEC, 9);
+    expect(fresh[1].startTime).toBeCloseTo(ctx.currentTime + LEAD_SEC + 3, 9);
+    expect(screen.getByText('Bar 0')).toBeInTheDocument();
+  });
+
+  it('Stop silences every scheduled oscillator', () => {
+    render(<PlaybackControls score={sixty} partId="P1" />);
+    click('Play');
+    const ctx = contexts[0];
+    ctx.advance(LEAD_SEC + 0.5);
+    click('Stop');
+    for (const o of ctx.oscillators) {
+      expect(o.stopTime).toBeLessThanOrEqual(ctx.currentTime);
+      expect(o.disconnected).toBe(true);
+    }
+  });
+});
+
+describe('AC selection fix: new part or score stops the old playback', () => {
+  it('stops the player when the part changes, and shows Play', () => {
+    const player = fakePlayer();
+    const { rerender } = renderWith(player);
+    click('Play');
+    rerender(<PlaybackControls score={score} partId="P2" createPlayer={() => player} />);
+    expect(player.stop).toHaveBeenCalled();
+    expect(button('Play')).toBeInTheDocument();
+    expect(button('Stop')).toBeDisabled();
+    expect(screen.queryByText(/^Bar /)).not.toBeInTheDocument();
+  });
+
+  it('stops the player when the score changes', () => {
+    const player = fakePlayer();
+    const { rerender } = renderWith(player);
+    click('Play');
+    click('Pause');
+    rerender(<PlaybackControls score={{ ...score }} partId="P1" createPlayer={() => player} />);
+    expect(player.stop).toHaveBeenCalled();
+    expect(button('Play')).toBeInTheDocument();
+  });
+
+  it('uses a new player for the new part', () => {
+    const players = [fakePlayer(), fakePlayer()];
+    const factory = vi.fn((_ctx: unknown, _s: Score, id: string) =>
+      id === 'P1' ? players[0] : players[1],
+    );
+    const { rerender } = render(
+      <PlaybackControls score={score} partId="P1" createPlayer={factory} />,
+    );
+    click('Play');
+    rerender(<PlaybackControls score={score} partId="P2" createPlayer={factory} />);
+    click('Play');
+    expect(factory).toHaveBeenLastCalledWith(expect.anything(), score, 'P2');
+    expect(players[1].play).toHaveBeenCalledTimes(1);
+    expect(players[0].play).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops the player on unmount', () => {
+    const player = fakePlayer();
+    const { unmount } = renderWith(player);
+    click('Play');
+    unmount();
+    expect(player.stop).toHaveBeenCalled();
+  });
+});

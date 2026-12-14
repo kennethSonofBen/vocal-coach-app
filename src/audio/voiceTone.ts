@@ -1,0 +1,32 @@
+// Settings of the synthesized "ah" voice used for playback. Tune these by ear.
+
+/** One formant of the "ah" vowel: a bandpass filter and the gain of its output. */
+export interface Formant {
+  frequency: number;
+  q: number;
+  gain: number;
+}
+
+/** Formants of an "ah" vowel, summed with decreasing gain. */
+export const FORMANTS: readonly Formant[] = [
+  { frequency: 800, q: 6, gain: 1 },
+  { frequency: 1150, q: 8, gain: 0.5 },
+  { frequency: 2900, q: 12, gain: 0.25 },
+];
+
+/** Waveform of each note's main oscillator (rich in harmonics for the formants to shape). */
+export const VOICE_WAVEFORM: OscillatorType = 'sawtooth';
+
+/** Note envelope. */
+export const ATTACK_SEC = 0.04;
+export const RELEASE_SEC = 0.08;
+export const PEAK_GAIN = 0.25;
+
+/** Gain of the shared output after the formant filters. */
+export const MASTER_GAIN = 1;
+
+/** Vibrato: an LFO on the oscillator's `detune`, faded in after a delay so short notes stay steady. */
+export const VIBRATO_RATE_HZ = 5.5;
+export const VIBRATO_DEPTH_CENTS = 15;
+export const VIBRATO_DELAY_SEC = 0.25;
+export const VIBRATO_FADE_SEC = 0.3;

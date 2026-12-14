@@ -7,6 +7,8 @@ import type { Score } from '../../score/types.ts';
 export interface ScorePickerProps {
   /** Called when a part is selected (by the user, or automatically for a single-part score). */
   onSelect?: (score: Score, partId: string) => void;
+  /** Called when a new valid file is loaded, before any automatic selection. */
+  onClear?: () => void;
 }
 
 function errorMessage(error: unknown): string {
@@ -14,7 +16,7 @@ function errorMessage(error: unknown): string {
 }
 
 /** Opens a MusicXML score and lets the user pick the part they will sing. */
-export function ScorePicker({ onSelect }: ScorePickerProps) {
+export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
   const [score, setScore] = useState<Score>();
   const [partId, setPartId] = useState<string>();
   const [error, setError] = useState<string>();
@@ -34,6 +36,7 @@ export function ScorePicker({ onSelect }: ScorePickerProps) {
       const loaded = await loadScoreFile(file);
       if (load !== loadCount.current) return;
       setScore(loaded);
+      onClear?.();
       setError(undefined);
       setPartId(undefined);
       const withNotes = loaded.parts.filter((p) => p.notes.length > 0);
