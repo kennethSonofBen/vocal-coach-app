@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+// Validates backlog.csv. Usage: node scripts/check-backlog.mjs [path/to/backlog.csv]
+// No dependencies. Exits 1 and lists every problem if the backlog is invalid.
+
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+
+const HEADER = ['id', 'title', 'status', 'priority', 'owner', 'spec', 'notes'];
+const STATUSES = ['idea', 'refined', 'ready', 'in-progress', 'review', 'done', 'blocked'];
+const NEEDS_SPEC = ['refined', 'ready', 'in-progress', 'review', 'done'];
+const PRIORITIES = ['P1', 'P2', 'P3'];
+const ID_PATTERN = /^VC-\d{3,}$/;
+
+// Parses one CSV line, supporting "quoted, fields" and "" escapes.
+function parseLine(line) {
+  const cells = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        quoted = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === ',') {
+      cells.push(cell);
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (quoted) return null; // unterminated quote: multi-line cells aren't allowed
+  cells.push(cell);
+  return cells;
+}
+
+const file = resolve(process.argv[2] ?? 'backlog.csv');
+if (!existsSync(file)) {
+  console.error(`Backlog not found: ${file}`);
+  process.exit(1);
+}
+const root = dirname(file);
+const lines = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n');
+const errors = [];
+
+const header = parseLine(lines[0] ?? '');
+if (!header || header.join(',') !== HEADER.join(',')) {
+  errors.push(`line 1: header must be "${HEADER.join(',')}"`);
+}
+
+const seen = new Map();
+let count = 0;
+lines.slice(1).forEach((line, i) => {
+  const n = i + 2;
+  if (line.trim() === '') return;
+  const cells = parseLine(line);
+  if (!cells) return errors.push(`line ${n}: unterminated quote (keep each item on one line)`);
+  if (cells.length !== HEADER.length) {
+    return errors.push(`line ${n}: expected ${HEADER.length} columns, found ${cells.length}`);
+  }
+  count++;
+  const row = Object.fromEntries(HEADER.map((h, j) => [h, cells[j].trim()]));
+
+  if (!ID_PATTERN.test(row.id)) errors.push(`line ${n}: id "${row.id}" must look like VC-001`);
+  else if (seen.has(row.id)) errors.push(`line ${n}: duplicate id ${row.id} (first on line ${seen.get(row.id)})`);
+  else seen.set(row.id, n);
+
+  if (!row.title) errors.push(`line ${n}: ${row.id} has no title`);
+  if (!STATUSES.includes(row.status)) {
+    errors.push(`line ${n}: ${row.id} status "${row.status}" must be one of ${STATUSES.join(', ')}`);
+  }
+  if (!PRIORITIES.includes(row.priority)) {
+    errors.push(`line ${n}: ${row.id} priority "${row.priority}" must be one of ${PRIORITIES.join(', ')}`);
+  }
+  if (NEEDS_SPEC.includes(row.status)) {
+    if (!row.spec) errors.push(`line ${n}: ${row.id} is ${row.status} but has no spec`);
+    else if (!existsSync(resolve(root, row.spec))) {
+      errors.push(`line ${n}: ${row.id} spec file not found: ${row.spec}`);
+    }
+  }
+  if (row.status === 'blocked' && !row.notes) {
+    errors.push(`line ${n}: ${row.id} is blocked but notes don't say why`);
+  }
+});
+
+if (errors.length) {
+  console.error(`backlog.csv has ${errors.length} problem(s):`);
+  for (const e of errors) console.error(`  - ${e}`);
+  process.exit(1);
+}
+console.log(`backlog.csv OK (${count} items)`);
