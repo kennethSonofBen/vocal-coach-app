@@ -1,6 +1,1 @@
 id,title,status,priority,owner,spec,notes
-VC-001,Microphone permission flow,idea,P1,,,Ask for mic access and handle allow/deny/unsupported
-VC-002,Live pitch readout,idea,P1,,,Show the detected frequency while the user sings
-VC-003,Frequency to note name,idea,P1,,,"Map a frequency in Hz to the nearest note (e.g. 440 → A4) and cents off"
-VC-004,Target-note exercise,idea,P2,,,Show a target note and indicate if the user is sharp/flat/on pitch
-VC-005,Accuracy score,idea,P3,,,Score how closely the user held the target note over an attempt
