@@ -139,8 +139,10 @@ describe('MicrophonePanel with useMicrophone', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
     await screen.findByText('Microphone on');
+    // Let the effect that listens for 'ended' attach before the track ends.
+    await act(async () => {});
     act(() => stream.tracks[0].end());
-    expect(screen.getByRole('alert')).toHaveTextContent('The microphone was disconnected.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The microphone was disconnected.');
     expect(screen.getByRole('button', { name: 'Turn on microphone' })).toBeInTheDocument();
   });
 });
