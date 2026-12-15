@@ -844,6 +844,143 @@ input[type='checkbox'] {
   color: var(--text-muted);
 }
 
+/* Pitch lane (VC-022): target notes as bars, the sung pitch as a line. The svg keeps its
+   800 × 280 aspect ratio, so the lane's height is fixed by the card width and never shifts. */
+.pitch-lane-block {
+  justify-self: stretch;
+  width: 100%;
+  min-width: 0;
+  margin-top: 8px;
+  text-align: left;
+}
+
+.pitch-lane {
+  position: relative;
+  background: var(--lane-bg);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.pitch-lane svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pitch-lane__grid {
+  stroke: var(--raised);
+  stroke-width: 1;
+}
+
+.pitch-lane__barline {
+  stroke: var(--lane-barline);
+  stroke-width: 1;
+}
+
+.pitch-lane__bar[data-status='hit'] {
+  fill: var(--lane-hit);
+}
+
+.pitch-lane__bar[data-status='miss'] {
+  fill: var(--lane-miss);
+}
+
+.pitch-lane__bar[data-status='upcoming'],
+.pitch-lane__bar[data-status='unscored'] {
+  fill: var(--raised);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.pitch-lane__bar[data-status='unscored'] {
+  opacity: 0.5;
+}
+
+.pitch-lane__bar[data-live='true'] {
+  fill: var(--lane-hit-now);
+}
+
+.pitch-lane__trace {
+  fill: none;
+  stroke: var(--pitch);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pitch-lane__playhead {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.pitch-lane__dot {
+  fill: var(--pitch);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+
+.pitch-lane__labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pitch-lane__label {
+  position: absolute;
+  transform: translateY(-50%);
+  font-family: var(--font-body);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.pitch-lane__label::before {
+  content: attr(data-label);
+}
+
+.pitch-lane__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pitch-lane__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pitch-lane__swatch {
+  width: 14px;
+  height: 8px;
+  border-radius: 3px;
+}
+
+.pitch-lane__swatch[data-kind='hit'] {
+  background: var(--lane-hit);
+}
+
+.pitch-lane__swatch[data-kind='miss'] {
+  background: var(--lane-miss);
+}
+
+.pitch-lane__swatch[data-kind='upcoming'] {
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+}
+
+.pitch-lane__swatch[data-kind='voice'] {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--pitch);
+}
+
 /* Scoring card. */
 .scoring-card__hits {
   font-family: var(--font-heading);

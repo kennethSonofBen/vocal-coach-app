@@ -353,3 +353,87 @@ describe('VC-014 AC startRun: toQuarter', () => {
     expect(onRunEnd.mock.calls[0][0].judgements).toHaveLength(1);
   });
 });
+
+describe('VC-022 lane data', () => {
+  it('records latency-corrected quarters and fractional MIDI; null readings give null', () => {
+    const { controller, start } = setup({ analysisWindowSec: 0.2 }); // 0.1 s latency
+    start();
+    controller.addReading(A4, 0.5);
+    controller.addReading(null, 0.6);
+    controller.addReading({ frequency: 466.16 }, 0.7);
+    controller.addReading(A4, 5); // position undefined: not recorded
+    const trace = controller.getLane()!.trace;
+    expect(trace).toHaveLength(3);
+    expect(trace[0]).toEqual({ quarter: expect.closeTo(0.4), midi: 69 });
+    expect(trace[1]).toEqual({ quarter: expect.closeTo(0.5), midi: null });
+    expect(trace[2]).toEqual({ quarter: expect.closeTo(0.6), midi: expect.closeTo(70, 3) });
+  });
+
+  it('drops points more than 16 quarters behind the newest', () => {
+    const controller = createScoringController({
+      getLatencyInputs: () => ({ analysisWindowSec: 0 }),
+      getUserOffsetMs: () => 0,
+    });
+    controller.startRun({
+      player: { positionAtTime: (t) => t },
+      notes,
+      map,
+      rate: 1,
+      fromQuarter: 0,
+    });
+    for (const t of [0, 1, 16, 17, 18])
+      // 18 drops 0 and 1
+      controller.addReading(A4, t);
+    expect(controller.getLane()!.trace.map((p) => p.quarter)).toEqual([16, 17, 18]);
+    controller.addReading(A4, 33);
+    expect(controller.getLane()!.trace.map((p) => p.quarter)).toEqual([17, 18, 33]);
+  });
+
+  it('getLane: undefined before the first run, kept after it, replaced by the next run', () => {
+    const { controller, start } = setup();
+    expect(controller.getLane()).toBeUndefined();
+    start();
+    const first = controller.getLane()!;
+    expect(first).toMatchObject({ fromQuarter: 0, running: true, trace: [] });
+    expect(first.targets).toHaveLength(2);
+    controller.addReading(A4, 0.5);
+    controller.addReading(null, 1.05); // judges target 0 as hit
+    expect(first.judgements.get(0)).toBe(true);
+    controller.addReading(null, 1.5);
+    controller.endRun(true);
+    vi.advanceTimersByTime(1000);
+    const ended = controller.getLane()!;
+    expect(ended).toBe(first);
+    expect(ended.running).toBe(false);
+    expect([...ended.judgements]).toEqual([
+      [0, true],
+      [1, false],
+    ]);
+    expect(ended.trace).toHaveLength(3);
+    start();
+    const next = controller.getLane()!;
+    expect(next).not.toBe(first);
+    expect(next).toMatchObject({ running: true, trace: [] });
+    expect(next.judgements.size).toBe(0);
+  });
+
+  it('positionAtTime: the player position without latency, undefined with no run', () => {
+    const { controller, start } = setup({ analysisWindowSec: 0.2 });
+    expect(controller.positionAtTime(0.5)).toBeUndefined();
+    start();
+    expect(controller.positionAtTime(0.5)).toBe(0.5);
+    controller.endRun(false);
+    expect(controller.positionAtTime(0.5)).toBeUndefined();
+  });
+
+  it('clearLane makes getLane undefined; the snapshot is unchanged', () => {
+    const { controller, start } = setup();
+    start();
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    const snap = controller.getSnapshot();
+    controller.clearLane();
+    expect(controller.getLane()).toBeUndefined();
+    expect(controller.getSnapshot()).toBe(snap);
+  });
+});

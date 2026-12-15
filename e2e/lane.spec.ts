@@ -1,0 +1,85 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// VC-022: the pitch lane. The mic init script follows e2e/scoring.spec.ts. Written against
+// `globalThis` because the e2e tsconfig has no DOM types.
+
+interface NodeLike {
+  connect(destination: unknown): unknown;
+}
+interface OscillatorLike extends NodeLike {
+  frequency: { value: number };
+  start(): void;
+}
+interface AudioContextLike {
+  resume(): Promise<void>;
+  createOscillator(): OscillatorLike;
+  createMediaStreamDestination(): NodeLike & { stream: unknown };
+}
+
+/** getUserMedia returns a steady oscillator stream at `frequency` Hz. */
+function micPlays(frequency: number) {
+  const g = globalThis as unknown as {
+    AudioContext: new () => AudioContextLike;
+    navigator: { mediaDevices: { getUserMedia(constraints: unknown): Promise<unknown> } };
+  };
+  g.navigator.mediaDevices.getUserMedia = async () => {
+    const ctx = new g.AudioContext();
+    await ctx.resume();
+    const osc = ctx.createOscillator();
+    osc.frequency.value = frequency;
+    const destination = ctx.createMediaStreamDestination();
+    osc.connect(destination);
+    osc.start();
+    return destination.stream;
+  };
+}
+
+const FIXTURE = 'e2e/fixtures/four-a4.musicxml';
+const LANE_NAME = 'Pitch lane: the Voice line as bars, your sung pitch as a line over it';
+
+/** Mic at `frequency`, four-a4 loaded, one run played to the end. Returns the Pitch region. */
+const runWithMicAt = async (page: Page, frequency: number) => {
+  await page.addInitScript(micPlays, frequency);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  const pitch = page.getByRole('region', { name: 'Pitch' });
+  await expect(pitch).toBeVisible({ timeout: 3000 });
+  await page.getByLabel('Open score').setInputFiles(FIXTURE);
+  const scoring = page.getByRole('region', { name: 'Scoring' });
+  await expect(scoring).toContainText('Play with the microphone on to be scored.', {
+    timeout: 5000,
+  });
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(scoring).toContainText('Run complete', { timeout: 5000 });
+  return pitch;
+};
+
+test('after loading: the lane shows 4 upcoming bars and a "Bar 1" label', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Open score').setInputFiles(FIXTURE);
+  await expect(page.getByRole('img', { name: LANE_NAME })).toBeVisible({ timeout: 5000 });
+  await expect(page.locator('.pitch-lane__bar[data-status="upcoming"]')).toHaveCount(4);
+  await expect(page.locator('.pitch-lane__label[data-label="Bar 1"]')).toHaveCount(1);
+});
+
+test('a 440 Hz mic: after the run, 4 hit bars and a trace inside the Pitch region', async ({
+  page,
+}) => {
+  const pitch = await runWithMicAt(page, 440);
+  await expect(pitch.getByRole('img', { name: LANE_NAME })).toBeVisible();
+  await expect(pitch.locator('.pitch-lane__bar[data-status="hit"]')).toHaveCount(4);
+  expect(await pitch.locator('.pitch-lane__trace').count()).toBeGreaterThanOrEqual(1);
+});
+
+test('a 220 Hz mic: after the run, 4 miss bars (octave errors are misses)', async ({ page }) => {
+  const pitch = await runWithMicAt(page, 220);
+  await expect(pitch.locator('.pitch-lane__bar[data-status="miss"]')).toHaveCount(4);
+});
+
+test('lane colours: accent playhead on the lane background', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Open score').setInputFiles(FIXTURE);
+  await expect(page.getByRole('img', { name: LANE_NAME })).toBeVisible({ timeout: 5000 });
+  await expect(page.locator('.pitch-lane__playhead')).toHaveCSS('stroke', 'rgb(245, 184, 65)');
+  await expect(page.locator('.pitch-lane')).toHaveCSS('background-color', 'rgb(18, 22, 42)');
+});

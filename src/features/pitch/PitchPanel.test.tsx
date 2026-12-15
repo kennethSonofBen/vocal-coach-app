@@ -139,3 +139,23 @@ describe('AC22: state updates only when the shown text changes', () => {
     expect(onReading.mock.calls[2][0]).toBeNull();
   });
 });
+
+describe('VC-022: children', () => {
+  it('renders children inside the Pitch section, after the tuning meter', () => {
+    const ctx = new FakeAudioContext();
+    render(
+      <PitchPanel
+        stream={new FakeMediaStream().asMediaStream()}
+        audio={createAudioContextHolder(() => ctx)}
+      >
+        <div data-testid="child" />
+      </PitchPanel>,
+    );
+    const section = screen.getByRole('region', { name: 'Pitch' });
+    const child = screen.getByTestId('child');
+    expect(section).toContainElement(child);
+    expect(section.lastElementChild).toBe(child);
+    const meter = section.querySelector('.tuning-meter')!;
+    expect(meter.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
