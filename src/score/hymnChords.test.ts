@@ -492,4 +492,32 @@ describe('VC-030 on chord staves (amended to use staffHalves)', () => {
     expect(verse1(tenor, 7)).toBe('w0@0 w1@1 w2@2 w3@3 w4@4 w5@5 w6@6');
     expect(verse1(bass, 7)).toBe('w0@0 w1@1 w2@2 w3@3 w4@4 w5@5 w6@6');
   });
+
+  it('a chord whose own words are on its second note keeps them and borrows the next verse', () => {
+    // Upper staff: a VC-019 staff with verses 1 and 2. Lower staff: a hymn staff whose chord at 0
+    // is listed bottom-up with its own verse-1 "own" on the second (higher) note.
+    const top = part(
+      [
+        ...[0, 1, 2, 3, 4, 5, 6, 7].map((t) =>
+          note(C5 + 12, '1', t, { lyrics: [word(`a${t}`), word(`b${t}`, '2')] }),
+        ),
+        ...[0, 1, 2, 3, 4, 5, 6, 7].map((t) => note(A4 + 12, '2', t)),
+      ],
+      'P1',
+    );
+    const lowerStaff = [
+      note(A4, '1', 0, up),
+      note(C5, '1', 0, { ...up, chord: true, lyrics: [word('own')] }),
+      ...base().filter((n) => n.startQuarter !== 0),
+    ].map((n) => ({ ...n, midi: n.midi - 24 }));
+    const [, , tenor, bass] = splitVoiceParts(
+      shareLyrics(makeScore(top, part(lowerStaff, 'P2'))),
+    ).parts;
+    for (const half of [tenor, bass]) {
+      expect(half.notes.find((n) => n.startQuarter === 0)?.lyrics).toEqual([
+        word('own'),
+        word('b0', '2'),
+      ]);
+    }
+  });
 });

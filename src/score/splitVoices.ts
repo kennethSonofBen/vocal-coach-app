@@ -114,6 +114,8 @@ interface Placed {
   index: number;
   primary: boolean;
   lyrics: Note['lyrics'];
+  /** The written note `lyrics` come from, when not `source` (chord halves). */
+  lyricSource?: Note;
 }
 
 const soundsAt = (n: Note, t: number) =>
@@ -144,13 +146,15 @@ function oneLine(half: Placed[], voice: string): SourcedNote[] {
       chord: false,
       lyrics: [...p.lyrics],
     };
-    return { note, source: p.source };
+    return { note, source: p.lyricSource ?? p.source };
   });
 }
 
 /** `hymnHalves`, each note paired with its source note. */
 function hymnSourcedHalves(part: Part): [SourcedNote[], SourcedNote[]] | undefined {
   if (!isHymnStaff(part)) return undefined;
+  // Grace (zero-length) notes are dropped, as in `isHymnStaff`: they would form false onsets and
+  // chords, and have no time of their own to sing.
   const indexed = part.notes
     .map((source, index) => ({ note: source, index }))
     .filter(({ note }) => note.durationQuarter > 0);
@@ -178,10 +182,13 @@ function hymnSourcedHalves(part: Part): [SourcedNote[], SourcedNote[]] | undefin
       singles.push(group[0]);
       continue;
     }
-    const lyrics = group.find((x) => x.note.lyrics.length > 0)?.note.lyrics ?? [];
+    // Both halves sing the lyrics of the first chord note that has any, and name that note as
+    // their source, so lyrics added to it (VC-030 borrowing) reach both halves on the next split.
+    const lyricSource = (group.find((x) => x.note.lyrics.length > 0) ?? group[0]).note;
+    const lyrics = lyricSource.lyrics;
     const [high, low] = [...group].sort((a, b) => b.note.midi - a.note.midi || a.index - b.index);
-    upper.push({ source: high.note, index: high.index, primary: true, lyrics });
-    lower.push({ source: low.note, index: low.index, primary: true, lyrics });
+    upper.push({ source: high.note, index: high.index, primary: true, lyrics, lyricSource });
+    lower.push({ source: low.note, index: low.index, primary: true, lyrics, lyricSource });
   }
   for (const { note, index } of singles) {
     const t = note.startQuarter;
