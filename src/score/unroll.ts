@@ -241,7 +241,25 @@ export function unrollScore(score: Score): Score {
     }
     const notes: Note[] = [];
     order.forEach(({ writtenIndex }, p) => {
-      const shift = measures[p].startQuarter - written[writtenIndex].startQuarter;
+      const w = written[writtenIndex];
+      const shift = measures[p].startQuarter - w.startQuarter;
+      // Reached by a jump: a tie that runs into this bar from an earlier written bar was merged
+      // into that bar's note, so add the part that sounds here as a continuation (no lyrics).
+      if (p > 0 && order[p - 1].writtenIndex !== writtenIndex - 1) {
+        for (const note of part.notes) {
+          const noteEnd = note.startQuarter + note.durationQuarter;
+          if (note.startQuarter < w.startQuarter && noteEnd > w.startQuarter) {
+            const end = Math.min(noteEnd, allowedEnd(p, noteEnd));
+            notes.push({
+              ...note,
+              measureIndex: p,
+              startQuarter: w.startQuarter + shift,
+              durationQuarter: end - w.startQuarter,
+              lyrics: [],
+            });
+          }
+        }
+      }
       for (const note of byMeasure.get(writtenIndex) ?? []) {
         const noteEnd = note.startQuarter + note.durationQuarter;
         const end = Math.min(noteEnd, allowedEnd(p, noteEnd));

@@ -578,6 +578,83 @@ describe('AC ties across jumps', () => {
   });
 });
 
+describe('AC ties into a jump target', () => {
+  const tieStart = '<tie type="start"/>';
+  const tieStop = '<tie type="stop"/>';
+  const triples = (s: Score) =>
+    unrollScore(s).parts[0].notes.map((n) => [n.measureIndex, n.startQuarter, n.durationQuarter]);
+
+  it('a tie into the first bar of a repeat gets a continuation on the repeated pass', () => {
+    const s = score(
+      bar(1, '', whole('C', tieStart + '<lyric><text>la</text></lyric>')),
+      bar(2, fwd, whole('C', tieStop)),
+      bar(3, bwd(), whole('C')),
+    );
+    // performed: 1 2 3 2 3
+    expect(triples(s)).toEqual([
+      [0, 0, 8],
+      [2, 8, 4],
+      [3, 12, 4],
+      [4, 16, 4],
+    ]);
+    const cont = unrollScore(s).parts[0].notes[2];
+    expect(cont.lyrics).toEqual([]);
+    expect(cont.midi).toBe(60);
+  });
+
+  it('a D.S. target whose first note is a tie stop gets a continuation', () => {
+    const s = score(
+      bar(1, '', whole('C', tieStart)),
+      bar(2, sound('segno="s"'), whole('C', tieStop)),
+      bar(3, sound('dalsegno="s"'), whole('D')),
+    );
+    // performed: 1 2 3 2 3
+    expect(triples(s)).toEqual([
+      [0, 0, 8],
+      [2, 8, 4],
+      [3, 12, 4],
+      [4, 16, 4],
+    ]);
+  });
+
+  it('a continuation runs on through written successors and is cut at the next jump', () => {
+    const through = score(
+      bar(1, '', whole('C', tieStart)),
+      bar(2, fwd + bwd(), whole('C', tieStop + tieStart)),
+      bar(3, '', whole('C', tieStop)),
+    );
+    // performed: 1 2 2 3. Merged note spans bars 1-3 (0..12); first pass cut at the repeat,
+    // continuation at the second bar 2 runs on into bar 3.
+    expect(triples(through)).toEqual([
+      [0, 0, 8],
+      [2, 8, 8],
+    ]);
+    const cut = score(
+      bar(1, '', whole('C', tieStart)),
+      bar(2, fwd, whole('C', tieStop + tieStart)),
+      bar(3, endStart('1') + endStop('1') + bwd(), whole('C', tieStop)),
+      bar(4, endStart('2') + endStop('2'), whole('D')),
+    );
+    // performed: 1 2 3 2 4. The continuation at the second bar 2 is cut before the second ending.
+    expect(triples(cut)).toEqual([
+      [0, 0, 12],
+      [3, 12, 4],
+      [4, 16, 4],
+    ]);
+  });
+
+  it('D.C. back to bar 1 adds nothing', () => {
+    const s = score(
+      bar(1, '', whole('C', tieStart)),
+      bar(2, sound('dacapo="yes"'), whole('C', tieStop)),
+    );
+    expect(triples(s)).toEqual([
+      [0, 0, 8],
+      [2, 8, 8],
+    ]);
+  });
+});
+
 describe('AC tempos: more cases', () => {
   const tempo = (bpm: number, extra = '') => sound(`tempo="${bpm}"${extra}`);
 
