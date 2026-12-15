@@ -57,13 +57,15 @@ export function ProgressionPanel({
               />
             ))}
           </div>
-          <p>
+          <p className="progression-card__stage">
             {`Stage ${progress.stage + 1} of ${PROGRESSION_STAGES.length}: accompaniment ${stage.accompanimentPercent}%${muted ? ', your part muted' : ''}`}
           </p>
-          <p>{nextStepText(progress)}</p>
-          {progress.lastRatio !== undefined && (
-            <p>{`Last run: ${percent(progress.lastRatio)}% (need ${percent(ADVANCE_THRESHOLD)}%)`}</p>
-          )}
+          <p className="progression-card__next">{nextStepText(progress)}</p>
+          {/* Always rendered while the mode is on, empty before the first run (VC-025). */}
+          <p className="progression-card__last-run">
+            {progress.lastRatio !== undefined &&
+              `Last run: ${percent(progress.lastRatio)}% (need ${percent(ADVANCE_THRESHOLD)}%)`}
+          </p>
           <button type="button" className="btn btn--secondary" onClick={onReset}>
             Start over
           </button>

@@ -523,11 +523,14 @@ export function PlaybackControls({
           />{' '}
           Loop
         </label>
-        {!range.ok && (
-          <p role="alert" className="alert">
-            {range.error}
-          </p>
-        )}
+        {/* Always rendered, so the range error appearing never pushes the mix down (VC-025). */}
+        <div className="transport__bars-message">
+          {!range.ok && (
+            <p role="alert" className="alert">
+              {range.error}
+            </p>
+          )}
+        </div>
       </fieldset>
       <fieldset className="mix-grid">
         <legend>Mix</legend>

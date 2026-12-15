@@ -146,3 +146,29 @@ describe('MicrophonePanel with useMicrophone', () => {
     expect(screen.getByRole('button', { name: 'Turn on microphone' })).toBeInTheDocument();
   });
 });
+
+describe('VC-025: reserved message and controls rows', () => {
+  it.each<MicrophoneStatus>(['idle', 'requesting', 'on'])(
+    '%s: the message row holds the notice, the controls row the pill and buttons',
+    (status) => {
+      render(<MicrophonePanel mic={fakeMic(status)} />);
+      const row = document.querySelector('.mic__message')!;
+      expect(row).toContainElement(screen.getByText(HEADPHONES));
+      expect(screen.getByText(HEADPHONES)).not.toHaveAttribute('aria-hidden');
+      for (const button of screen.getAllByRole('button')) {
+        expect(button.parentElement).toHaveClass('mic__controls');
+      }
+    },
+  );
+
+  it.each<MicrophoneStatus>(['denied', 'no-device', 'busy', 'error', 'ended', 'unsupported'])(
+    '%s: the alert is in the message row and the covered notice is aria-hidden',
+    (status) => {
+      render(<MicrophonePanel mic={fakeMic(status, 'boom')} />);
+      const row = document.querySelector('.mic__message')!;
+      expect(row).toContainElement(screen.getByRole('alert'));
+      expect(screen.getByText(HEADPHONES)).toHaveAttribute('aria-hidden', 'true');
+      expect(document.querySelector('.mic__controls')).not.toBeNull();
+    },
+  );
+});

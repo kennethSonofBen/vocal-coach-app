@@ -49,3 +49,25 @@ describe('ProgressionPanel', () => {
     expect(region()).not.toHaveTextContent('Stage');
   });
 });
+
+describe('VC-025 ProgressionPanel reserved slots', () => {
+  it('with the mode on, the last-run line is rendered but empty before the first run', () => {
+    renderPanel({ progress: { stage: 0 } });
+    const line = region().querySelector('.progression-card__last-run');
+    expect(line).not.toBeNull();
+    expect(line).toBeEmptyDOMElement();
+    expect(region()).not.toHaveTextContent('Last run');
+  });
+
+  it('the last-run line holds the text after a run', () => {
+    renderPanel({ progress: { stage: 1, lastRatio: 0.5 } });
+    expect(region().querySelector('.progression-card__last-run')).toHaveTextContent(
+      'Last run: 50% (need 80%)',
+    );
+  });
+
+  it('no last-run line when the mode is off', () => {
+    renderPanel({ enabled: false, progress: { stage: 1, lastRatio: 0.5 } });
+    expect(region().querySelector('.progression-card__last-run')).toBeNull();
+  });
+});

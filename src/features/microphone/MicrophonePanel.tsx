@@ -12,38 +12,47 @@ export function MicrophonePanel({ mic }: MicrophonePanelProps) {
 
   return (
     <section aria-label="Microphone" className="mic">
-      <p className="mic__notice">{HEADPHONES_NOTICE}</p>
-      {alert && (
-        <p role="alert" className="alert mic__alert">
-          {alert}
+      {/* One reserved message row (VC-025): a mic problem is laid over the headphones notice in
+          the same space, so the header never changes height. The covered notice is hidden from
+          assistive technology while the alert shows. */}
+      <div className="mic__message">
+        <p className="mic__notice" aria-hidden={alert ? true : undefined}>
+          {HEADPHONES_NOTICE}
         </p>
-      )}
-      {status === 'on' && (
-        <>
-          <p className="pill pill--on">Microphone on</p>
-          <button type="button" className="btn btn--secondary" onClick={disable}>
-            Turn off microphone
+        {alert && (
+          <p role="alert" className="alert mic__alert">
+            {alert}
+          </p>
+        )}
+      </div>
+      <div className="mic__controls">
+        {status === 'on' && (
+          <>
+            <p className="pill pill--on">Microphone on</p>
+            <button type="button" className="btn btn--secondary" onClick={disable}>
+              Turn off microphone
+            </button>
+          </>
+        )}
+        {(status === 'idle' || status === 'ended') && (
+          <button type="button" className="btn btn--primary" onClick={enable}>
+            Turn on microphone
           </button>
-        </>
-      )}
-      {(status === 'idle' || status === 'ended') && (
-        <button type="button" className="btn btn--primary" onClick={enable}>
-          Turn on microphone
-        </button>
-      )}
-      {status === 'requesting' && (
-        <button type="button" className="btn btn--primary" disabled>
-          Waiting for permission…
-        </button>
-      )}
-      {(status === 'denied' ||
-        status === 'no-device' ||
-        status === 'busy' ||
-        status === 'error') && (
-        <button type="button" className="btn btn--primary" onClick={enable}>
-          Try again
-        </button>
-      )}
+        )}
+        {status === 'requesting' && (
+          <button type="button" className="btn btn--primary" disabled>
+            Waiting for permission…
+          </button>
+        )}
+        {(status === 'denied' ||
+          status === 'no-device' ||
+          status === 'busy' ||
+          status === 'error') && (
+          <button type="button" className="btn btn--primary" onClick={enable}>
+            Try again
+          </button>
+        )}
+      </div>
     </section>
   );
 }

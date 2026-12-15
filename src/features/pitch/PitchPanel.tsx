@@ -47,17 +47,20 @@ export function PitchPanel({ stream, audio, onReading, children }: PitchPanelPro
   return (
     <section aria-label="Pitch" className="card pitch-card">
       <p className="eyebrow">You are singing</p>
-      {text ? (
-        <>
-          <p className="pitch-card__note" aria-hidden="true">
-            {text.noteName}
-          </p>
-          <p className="pitch-card__cents">{text.note}</p>
-          <p className="pitch-card__hz">{text.frequency}</p>
-        </>
-      ) : (
-        <p className="pitch-card__none">No pitch detected</p>
-      )}
+      {/* Fixed height, so a reading coming and going never moves the meter or the lane (VC-025). */}
+      <div className="pitch-card__readout">
+        {text ? (
+          <>
+            <p className="pitch-card__note" aria-hidden="true">
+              {text.noteName}
+            </p>
+            <p className="pitch-card__cents">{text.note}</p>
+            <p className="pitch-card__hz">{text.frequency}</p>
+          </>
+        ) : (
+          <p className="pitch-card__none">No pitch detected</p>
+        )}
+      </div>
       <div className="tuning-meter" aria-hidden="true">
         <div className="tuning-meter__track">
           {meter && (
