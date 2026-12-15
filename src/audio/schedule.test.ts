@@ -119,3 +119,10 @@ describe('AC schedule: playbackEndQuarter', () => {
     expect(playbackEndQuarter({ id: 'P', name: 'P', notes: [] })).toBe(0);
   });
 });
+
+describe('VC-017 AC schedule: playbackEndQuarter accepts Pick<Part, "notes">', () => {
+  it('works on a bare { notes } object', () => {
+    expect(playbackEndQuarter({ notes: [note(60, 1, 2), note(62, 0, 1)] })).toBe(3);
+    expect(playbackEndQuarter({ notes: [] })).toBe(0);
+  });
+});

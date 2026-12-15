@@ -521,3 +521,71 @@ describe('VC-011: positionAtTime', () => {
     expect(player.positionAtTime(anchor + 1)).toBeCloseTo(1.5);
   });
 });
+
+describe('VC-017: voice parameter', () => {
+  // Voice 1 = C5 at 0–1, voice 2 = A4 at 0–2 (voice 1 ends first).
+  const choir: Score = {
+    parts: [{ id: 'C', name: 'Choir', notes: [note(72, 0, 1, '1'), note(69, 0, 2, '2')] }],
+    measures: [],
+    tempos: [{ startQuarter: 0, bpm: 60 }],
+  };
+  const voiceFrequencies = (ctx: FakeAudioContext) =>
+    ctx.oscillators.filter((o) => o.type !== 'sine').map((o) => Math.round(o.frequency.value));
+
+  it('plays only the chosen voice, or both without one', () => {
+    const one = new FakeAudioContext();
+    createPartPlayer(one, choir, 'C', '2').play();
+    expect(voiceFrequencies(one)).toEqual([440]);
+    const all = new FakeAudioContext();
+    createPartPlayer(all, choir, 'C').play();
+    expect(voiceFrequencies(all)).toEqual([523, 440]);
+  });
+
+  it('ends at the end of the selected notes', () => {
+    const ctx = new FakeAudioContext();
+    const player = createPartPlayer(ctx, choir, 'C', '1');
+    const onEnded = vi.fn();
+    player.onEnded = onEnded;
+    player.play();
+    ctx.advance(LEAD_SEC + 1.01);
+    vi.advanceTimersByTime(2000);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('VC-017 AC player: end quarter follows the selected notes', () => {
+  // Voice 1 = C5 at 0–1, voice 2 = A4 at 0–2, 60 BPM.
+  const choir: Score = {
+    parts: [{ id: 'C', name: 'Choir', notes: [note(72, 0, 1, '1'), note(69, 0, 2, '2')] }],
+    measures: [],
+    tempos: [{ startQuarter: 0, bpm: 60 }],
+  };
+  const endedAfter = (voice: string | undefined, seconds: number) => {
+    const ctx = new FakeAudioContext();
+    const player = createPartPlayer(ctx, choir, 'C', voice);
+    const onEnded = vi.fn();
+    player.onEnded = onEnded;
+    player.play();
+    ctx.advance(LEAD_SEC + seconds);
+    vi.advanceTimersByTime(seconds * 1000 + 500);
+    return onEnded.mock.calls.length;
+  };
+
+  it('voice 1 (ends at quarter 1) has ended after 1.1 s', () => {
+    expect(endedAfter('1', 1.1)).toBe(1);
+  });
+
+  it('voice 2 and all voices (end at quarter 2) have not ended after 1.1 s', () => {
+    expect(endedAfter('2', 1.1)).toBe(0);
+    expect(endedAfter(undefined, 1.1)).toBe(0);
+  });
+
+  it('voice 1 alone creates only C5 voice oscillators', () => {
+    const ctx = new FakeAudioContext();
+    createPartPlayer(ctx, choir, 'C', '1').play();
+    const freqs = ctx.oscillators
+      .filter((o) => o.type !== 'sine')
+      .map((o) => Math.round(o.frequency.value));
+    expect(freqs).toEqual([523]);
+  });
+});

@@ -34,14 +34,22 @@ function micPlays(frequency: number) {
   };
 }
 
-const runWithMicAt = async (page: import('@playwright/test').Page, frequency: number) => {
+const runWithMicAt = async (
+  page: import('@playwright/test').Page,
+  frequency: number,
+  fixture = 'e2e/fixtures/four-a4.musicxml',
+  voice?: RegExp,
+) => {
   await page.addInitScript(micPlays, frequency);
   await page.goto('/');
   await page.getByRole('button', { name: 'Turn on microphone' }).click();
   await expect(page.getByRole('region', { name: 'Pitch' })).toBeVisible({ timeout: 3000 });
-  await page.getByLabel('Open score').setInputFiles('e2e/fixtures/four-a4.musicxml');
+  await page.getByLabel('Open score').setInputFiles(fixture);
   const scoring = page.getByRole('region', { name: 'Scoring' });
-  await expect(scoring).toContainText('Play with the microphone on to be scored.');
+  await expect(scoring).toContainText('Play with the microphone on to be scored.', {
+    timeout: 5000,
+  });
+  if (voice) await page.getByRole('radio', { name: voice }).check();
   await page.getByRole('button', { name: 'Play' }).click();
   return scoring;
 };
@@ -53,5 +61,26 @@ test('a 440 Hz mic hits all four A4 notes', async ({ page }) => {
 
 test('a 466.16 Hz mic (A#4, +100 cents) misses all four A4 notes', async ({ page }) => {
   const scoring = await runWithMicAt(page, 466.16);
+  await expect(scoring).toContainText('Run complete: 0 of 4 notes hit (0%)', { timeout: 5000 });
+});
+
+// VC-017: one part "Choir", voice 1 = four C5, voice 2 = four A4 on the same staff.
+test('VC-017: with voice 2 (A4) picked, a 440 Hz mic hits all four notes', async ({ page }) => {
+  const scoring = await runWithMicAt(
+    page,
+    440,
+    'e2e/fixtures/two-voices.musicxml',
+    /^Voice 2 \(lower\)/,
+  );
+  await expect(scoring).toContainText('Run complete: 4 of 4 notes hit (100%)', { timeout: 5000 });
+});
+
+test('VC-017: with voice 1 (C5) picked, a 440 Hz mic hits none', async ({ page }) => {
+  const scoring = await runWithMicAt(
+    page,
+    440,
+    'e2e/fixtures/two-voices.musicxml',
+    /^Voice 1 \(upper\)/,
+  );
   await expect(scoring).toContainText('Run complete: 0 of 4 notes hit (0%)', { timeout: 5000 });
 });

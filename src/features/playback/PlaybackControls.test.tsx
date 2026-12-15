@@ -584,3 +584,102 @@ describe('VC-011 AC playback events', () => {
     expect(button('Play')).toBeInTheDocument();
   });
 });
+
+describe('VC-017: voice prop', () => {
+  const withVoices = (n: (midi: number, s: number, d: number) => Note): Score => ({
+    ...score,
+    parts: [
+      {
+        id: 'C',
+        name: 'Choir',
+        notes: [
+          { ...n(72, 0, 4), voice: '1' },
+          { ...n(69, 0, 4), voice: '2' },
+        ],
+      },
+    ],
+  });
+  const choir = withVoices(note);
+
+  it('passes the voice to the player factory', () => {
+    const factory = vi.fn(() => fakePlayer());
+    render(<PlaybackControls score={choir} partId="C" voice="2" createPlayer={factory} />);
+    click('Play');
+    expect(factory).toHaveBeenCalledWith(expect.anything(), choir, 'C', '2');
+  });
+
+  it('a voice change stops the player and ends the run as not completed', () => {
+    const player = fakePlayer();
+    const onRunEnd = vi.fn();
+    const props = { score: choir, partId: 'C', createPlayer: () => player, onRunEnd };
+    const { rerender } = render(<PlaybackControls {...props} voice="1" />);
+    click('Play');
+    rerender(<PlaybackControls {...props} voice="2" />);
+    expect(player.stop).toHaveBeenCalled();
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(false);
+    expect(button('Play')).toBeInTheDocument();
+  });
+
+  it('renders nothing when the selected voice has no notes', () => {
+    const { container } = render(
+      <PlaybackControls score={choir} partId="C" voice="9" createPlayer={() => fakePlayer()} />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('VC-017 AC controls: extra cases', () => {
+  const choir: Score = {
+    ...score,
+    parts: [
+      {
+        id: 'C',
+        name: 'Choir',
+        notes: [
+          { ...note(72, 0, 4), voice: '1' },
+          { ...note(69, 0, 4), voice: '2' },
+        ],
+      },
+    ],
+  };
+
+  it('without a voice the factory gets no voice (all voices)', () => {
+    const factory = vi.fn(() => fakePlayer());
+    render(<PlaybackControls score={choir} partId="C" createPlayer={factory} />);
+    click('Play');
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect((factory.mock.lastCall as unknown[])[2]).toBe('C');
+    expect((factory.mock.lastCall as unknown[])[3]).toBeUndefined();
+  });
+
+  it('after a voice change, Play creates a new player with the new voice', () => {
+    const factory = vi.fn(() => fakePlayer());
+    const { rerender } = render(
+      <PlaybackControls score={choir} partId="C" voice="1" createPlayer={factory} />,
+    );
+    click('Play');
+    rerender(<PlaybackControls score={choir} partId="C" voice="2" createPlayer={factory} />);
+    click('Play');
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect((factory.mock.lastCall as unknown[])[3]).toBe('2');
+  });
+
+  it('switching from a voice back to all voices while playing ends the run', () => {
+    const player = fakePlayer();
+    const onRunEnd = vi.fn();
+    const props = { score: choir, partId: 'C', createPlayer: () => player, onRunEnd };
+    const { rerender } = render(<PlaybackControls {...props} voice="2" />);
+    click('Play');
+    rerender(<PlaybackControls {...props} />);
+    expect(player.stop).toHaveBeenCalled();
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(false);
+    expect(button('Play')).toBeInTheDocument();
+  });
+
+  it('renders controls for an existing voice', () => {
+    render(
+      <PlaybackControls score={choir} partId="C" voice="1" createPlayer={() => fakePlayer()} />,
+    );
+    expect(button('Play')).toBeInTheDocument();
+  });
+});

@@ -55,6 +55,6 @@ export function scheduleNotes(
 }
 
 /** Quarter where the last note of the part ends (0 for no notes). */
-export function playbackEndQuarter(part: Part): number {
+export function playbackEndQuarter<P extends Pick<Part, 'notes'>>(part: P): number {
   return part.notes.reduce((end, n) => Math.max(end, n.startQuarter + n.durationQuarter), 0);
 }

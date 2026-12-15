@@ -8,6 +8,7 @@ import { FakeMediaStream } from './test/fakeMediaStream.ts';
 import { sine } from './test/signals.ts';
 import fixture from './score/fixtures/two-parts.musicxml?raw';
 import fourA4 from '../e2e/fixtures/four-a4.musicxml?raw';
+import twoVoices from '../e2e/fixtures/two-voices.musicxml?raw';
 
 describe('App', () => {
   it('renders the "Vocal Coach" heading', () => {
@@ -357,6 +358,58 @@ describe('App', () => {
     it('AC App wiring: the Scoring section is absent until a part is selected', () => {
       render(<App createAudioContext={() => new FakeAudioContext() as unknown as AudioContext} />);
       expect(screen.queryByRole('region', { name: 'Scoring' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('VC-017: scoring a chosen voice', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    /** Mic on at 440 Hz, the two-voice fixture loaded (240 BPM), a voice picked, played through. */
+    const runVoice = async (voiceName: RegExp) => {
+      const stream = new FakeMediaStream();
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream.asMediaStream()) },
+      });
+      vi.stubGlobal('isSecureContext', true);
+      const frames = stubAnimationFrames();
+      const ctx = new FakeAudioContext();
+      const onRunResult = vi.fn();
+      render(
+        <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
+      await screen.findByRole('region', { name: 'Pitch' });
+      fireEvent.change(screen.getByLabelText('Open score'), {
+        target: { files: [new File([twoVoices], 'two-voices.musicxml')] },
+      });
+      fireEvent.click(await screen.findByRole('radio', { name: voiceName }, { timeout: 5000 }));
+      ctx.analysers[0].signal = sine(440, ctx.sampleRate);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      while (ctx.currentTime < 1.2) {
+        ctx.advance(1 / 60);
+        frames.runFrame();
+      }
+      act(() => vi.advanceTimersByTime(2000));
+      return onRunResult;
+    };
+
+    it('voice 2 (A4) selected: a 440 Hz mic hits every note', async () => {
+      const onRunResult = await runVoice(/^Voice 2 \(lower\)/);
+      expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ hits: 4, scorable: 4, completed: true }),
+      );
+    });
+
+    it('voice 1 (C5) selected: the same readings hit nothing', async () => {
+      const onRunResult = await runVoice(/^Voice 1 \(upper\)/);
+      expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ hits: 0, scorable: 4, completed: true }),
+      );
     });
   });
 });

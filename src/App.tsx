@@ -11,10 +11,13 @@ import { ScorePicker } from './features/score/ScorePicker.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
 import type { Score } from './score/types.ts';
+import { selectNotes } from './score/voices.ts';
 
 interface ScoreSelection {
   score: Score;
   partId: string;
+  /** Selected voice of the part; undefined means all voices. */
+  voice?: string;
 }
 
 export interface AppProps {
@@ -22,6 +25,12 @@ export interface AppProps {
   createAudioContext?: () => AudioContext;
   /** Called once per finished run (completed or stopped); VC-013 uses completed runs. */
   onRunResult?: (result: RunResult) => void;
+}
+
+/** The notes that are played and scored: the selected voice, or the whole part. */
+function selectedNotes({ score, partId, voice }: ScoreSelection) {
+  const part = score.parts.find((p) => p.id === partId);
+  return part ? selectNotes(part, voice) : [];
 }
 
 const createBrowserAudioContext = () => new AudioContext();
@@ -76,7 +85,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
         <PitchPanel stream={mic.stream} audio={audio} onReading={handleReading} />
       )}
       <ScorePicker
-        onSelect={(score, partId) => setSelection({ score, partId })}
+        onSelect={(score, partId, voice) => setSelection({ score, partId, voice })}
         onClear={() => setSelection(undefined)}
       />
       {selection && (
@@ -84,11 +93,12 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
           <PlaybackControls
             score={selection.score}
             partId={selection.partId}
+            voice={selection.voice}
             audio={audio}
             onRunStart={(player, fromQuarter, rate) =>
               scoring.startRun({
                 player,
-                notes: selection.score.parts.find((p) => p.id === selection.partId)?.notes ?? [],
+                notes: selectedNotes(selection),
                 map: buildTempoMap(selection.score.tempos),
                 rate,
                 fromQuarter,

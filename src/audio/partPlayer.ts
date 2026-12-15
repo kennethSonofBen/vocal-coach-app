@@ -1,4 +1,5 @@
 import type { Score } from '../score/types.ts';
+import { selectNotes } from '../score/voices.ts';
 import { positionAt, type PlaybackAnchor } from './playbackClock.ts';
 import { playbackEndQuarter, scheduleNotes, type ScheduledNote } from './schedule.ts';
 import { buildTempoMap, quarterToSeconds } from './tempoMap.ts';
@@ -148,12 +149,20 @@ function createVoiceChain(ctx: AudioContextLike): { input: AudioNodeLike; nodes:
   return { input, nodes };
 }
 
-/** Plays one part of a score (all its voices and chord notes) with Web Audio. */
-export function createPartPlayer(ctx: AudioContextLike, score: Score, partId: string): PartPlayer {
+/**
+ * Plays one part of a score with Web Audio: all its voices, or only `voice` when given (chord
+ * notes within the played voices included).
+ */
+export function createPartPlayer(
+  ctx: AudioContextLike,
+  score: Score,
+  partId: string,
+  voice?: string,
+): PartPlayer {
   const part = score.parts.find((p) => p.id === partId);
-  const notes = part?.notes ?? [];
+  const notes = part ? selectNotes(part, voice) : [];
   const map = buildTempoMap(score.tempos);
-  const endQuarter = part ? playbackEndQuarter(part) : 0;
+  const endQuarter = playbackEndQuarter({ notes });
 
   let rate = 1;
   let anchor: PlaybackAnchor | undefined; // set while playing

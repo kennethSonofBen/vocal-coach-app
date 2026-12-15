@@ -8,12 +8,20 @@ import {
 import { measureIndexAt } from '../../audio/playbackClock.ts';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
 import type { Score } from '../../score/types.ts';
+import { selectNotes } from '../../score/voices.ts';
 
-export type CreatePlayer = (ctx: AudioContextLike, score: Score, partId: string) => PartPlayer;
+export type CreatePlayer = (
+  ctx: AudioContextLike,
+  score: Score,
+  partId: string,
+  voice?: string,
+) => PartPlayer;
 
 export interface PlaybackControlsProps {
   score: Score;
   partId: string;
+  /** Voice of the part to play (`note.voice`); undefined plays all voices. */
+  voice?: string;
   /** Player factory; tests pass a fake (jsdom has no Web Audio). */
   createPlayer?: CreatePlayer;
   /** Shared AudioContext (used on the first Play, never closed here). Without it the controls
@@ -21,7 +29,7 @@ export interface PlaybackControlsProps {
   audio?: AudioContextHolder<AudioContextLike & Closable>;
   /** A run starts: Play from stopped. Pause/Resume and tempo changes stay in the same run. */
   onRunStart?: (player: PartPlayer, fromQuarter: number, rate: number) => void;
-  /** A run ends: `true` when the part played to its end; `false` on Stop, part change or unmount. */
+  /** A run ends: `true` when the part played to its end; `false` on Stop, part or voice change or unmount. */
   onRunEnd?: (completed: boolean) => void;
 }
 
@@ -40,6 +48,7 @@ function barAt(score: Score, quarter: number): string | undefined {
 export function PlaybackControls({
   score,
   partId,
+  voice,
   createPlayer = createPartPlayer,
   audio,
   onRunStart,
@@ -48,7 +57,7 @@ export function PlaybackControls({
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
   const [tempoPercent, setTempoPercent] = useState(MAX_TEMPO_PERCENT);
-  const [shown, setShown] = useState({ score, partId });
+  const [shown, setShown] = useState({ score, partId, voice });
   // Only a context the controls created themselves (no `audio` holder) is kept and closed here.
   const ctxRef = useRef<(AudioContextLike & Closable) | undefined>(undefined);
   const playerRef = useRef<PartPlayer | undefined>(undefined);
@@ -58,9 +67,9 @@ export function PlaybackControls({
     onRunEndRef.current = onRunEnd;
   });
 
-  // A new score or part starts in the stopped state (the effect below stops the old player).
-  if (shown.score !== score || shown.partId !== partId) {
-    setShown({ score, partId });
+  // A new score, part or voice starts in the stopped state (the effect below stops the old player).
+  if (shown.score !== score || shown.partId !== partId || shown.voice !== voice) {
+    setShown({ score, partId, voice });
     setStatus('stopped');
     setBar(undefined);
   }
@@ -74,7 +83,7 @@ export function PlaybackControls({
         onRunEndRef.current?.(false);
       }
     };
-  }, [score, partId]);
+  }, [score, partId, voice]);
 
   useEffect(() => {
     return () => {
@@ -94,7 +103,7 @@ export function PlaybackControls({
   }, [status, score]);
 
   const part = score.parts.find((p) => p.id === partId);
-  if (!part || part.notes.length === 0) return null;
+  if (!part || selectNotes(part, voice).length === 0) return null;
 
   const rate = tempoPercent / 100;
   const bpm = Math.round(buildTempoMap(score.tempos).segments[0].bpm * rate);
@@ -111,7 +120,11 @@ export function PlaybackControls({
 
   const getPlayer = (): PartPlayer => {
     if (playerRef.current) return playerRef.current;
-    const player = createPlayer(getContext(), score, partId);
+    const ctx = getContext();
+    const player =
+      voice === undefined
+        ? createPlayer(ctx, score, partId)
+        : createPlayer(ctx, score, partId, voice);
     player.setRate(rate);
     player.onEnded = () => {
       if (playerRef.current !== player) return;
