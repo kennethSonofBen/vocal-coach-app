@@ -58,21 +58,23 @@ test('a saved scan survives a reload and is reused without the service', async (
   expect(failing.requests).toBe(0);
 });
 
-/** The number of scans in the app's IndexedDB store, read in the page. */
-const savedScanCount = () =>
-  new Promise<number>((resolve, reject) => {
-    const open = indexedDB.open('vocal-coach');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const count = db.transaction('scans').objectStore('scans').count();
-      count.onsuccess = () => {
-        resolve(count.result);
-        db.close();
-      };
-      count.onerror = () => reject(count.error);
+/**
+ * The number of scans in the app's IndexedDB store, read in the page. A string, because the e2e
+ * tsconfig has no DOM types.
+ */
+const savedScanCount = `new Promise((resolve, reject) => {
+  const open = indexedDB.open('vocal-coach');
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result;
+    const count = db.transaction('scans').objectStore('scans').count();
+    count.onsuccess = () => {
+      resolve(count.result);
+      db.close();
     };
-  });
+    count.onerror = () => reject(count.error);
+  };
+})`;
 
 // VC-020 acceptance extras: the real IndexedDB adapter in Chromium (the unit tests only cover
 // the memory store and a failing fake), and Remove persisting across a reload.
