@@ -6,14 +6,15 @@ The last step of every backlog item. After the reviewer approves an item and `ac
 
 Rules the `planner` applies when estimating. Each names the evidence; the `retro` agent keeps the list current.
 
-1. **Planning runs:** estimate 40k, and 50k when the item threads through four or more existing modules or the planner must take decisions without the owner. Planner runs averaged 40k across 11 items (28-53k) and never came in under 28k, whatever the item's size (VC-007 to VC-018; VC-014 53k, VC-018 46k).
+1. **Planning runs:** estimate 40k, and 50k when the item threads through four or more existing modules or the planner must take decisions without the owner. Planner runs averaged 41k across 12 items (28-55k) and never came in under 28k, whatever the item's size (VC-007 to VC-019; VC-014 53k, VC-018 46k, VC-019 55k against 50k).
 2. **Browser-API work tested through a hand-written fake** (Web Audio, `getUserMedia`, `AudioWorklet`): add 25% to the implementer and test-writer estimates (VC-008 +24%, VC-009 +28%, VC-011 +24%).
-3. **Integration with shared components** (`App`, `PlaybackControls`, the player or the scoring controller): add 40% to the implementer and test-writer, even for "one-parameter" changes. Items that crossed them ran +37% to +61% (VC-012, VC-013, VC-014, VC-017); self-contained items came within 11% (VC-010, VC-015). Use this instead of rule 2 when both apply.
-4. **Budget a fix round, not generic slack,** for timing-sensitive code or rule-heavy logic (player timing, loop and scoring state machines, repeat and jump rules): 40k for an implementer fix plus a re-review. 3 of 9 overnight items needed one (VC-013 56k, VC-018 43k, VC-014 22k plus a longer review), and 10-20k slack never covered it.
+3. **Integration with shared components** (`App`, `PlaybackControls`, the player or the scoring controller): add 40% to the implementer and test-writer, even for "one-parameter" changes. Items that crossed them ran +37% to +61% (VC-012, VC-013, VC-014, VC-017); self-contained items came within 11% (VC-010, VC-015). This also applies when a parser or data-model change alters what existing fixtures produce, so that the shared components' tests must change even though their code doesn't: VC-019 ran implementer +43% and test-writer +31% with this rule left out. Use this instead of rule 2 when both apply.
+4. **Budget a fix round, not generic slack,** for timing-sensitive code or rule-heavy logic (player timing, loop and scoring state machines, repeat and jump rules): 40k for an implementer fix plus a re-review. 3 of 10 items that logged every run needed one (VC-013 56k, VC-018 43k, VC-014 22k plus a longer review), and 10-20k slack never covered it. It is a budget, not a forecast: VC-019 needed no fix round, and the unused 40k covered the build roles' overrun.
 5. **Minimum per role:** planner 30k, implementer 45k, test-writer 40k, reviewer 30k, so about 150k for the smallest feature. Estimates of 15-20k for a role ran 50-100% over (VC-009, VC-017).
 6. **Scope added after the estimate:** re-estimate each affected role from the split, don't add a flat amount (VC-008). The same goes for a flaky test left by an earlier item: fixing it lands on the next item's test-writer, so add it to that item's estimate (VC-012).
 7. **CI or config-only items:** estimate ~65k for one workflow file plus a failure-path check, not 90k (VC-016).
-8. **Pure parsing or data-model work** is estimated well for the build roles (VC-007 +6%, VC-018 implementer 58k against 55k). Add rule 4's fix round when the rules have many interacting edge cases (VC-018).
+8. **Pure parsing or data-model work** is estimated well for the build roles when nothing else consumes the new output yet (VC-007 +6%, VC-018 implementer 58k against 55k). Add rule 4's fix round when the rules have many interacting edge cases (VC-018). When the change alters existing fixtures' output, apply rule 3 as well (VC-019).
+9. **Check spec thresholds and rules against the existing fixtures before estimating.** If a rule might catch a widely used fixture, settle it in the spec, or budget a stopped implementer run (~45k): VC-019's "at least 20%" rule split a stray voice in `two-parts.musicxml`, the implementer stopped at 49k, and the spec was amended before a second 44k run.
 
 ## Accuracy
 
@@ -32,13 +33,31 @@ Rules the `planner` applies when estimating. Each names the evidence; the `retro
 | VC-015    |      170 |      183 |      +8% |
 | VC-017    |      110 |      166 |     +51% |
 | VC-018    |      160 |      244 |     +53% |
-| **Total** | **2095** | **2640** | **+26%** |
+| VC-019    |      260 |      263 |      +1% |
+| **Total** | **2355** | **2903** | **+23%** |
 
 By role, for the nine overnight items (VC-009 to VC-018), which logged every run: planner 180k estimated against 365k actual (+103%), implementer 510k against 635k (+25%), test-writer 415k against 575k (+39%), reviewer 285k against 330k (+16%), fix rounds 0 against 120k, slack 110k against 0.
 
 ## Entries
 
 Newest first. The nine entries from VC-009 to VC-018 were written in one pass after the overnight run, from each item's run log; those planners estimated before this file existed, so they applied no rules. The four older entries were written when this step was added, when only planner runs were logged per role.
+
+### VC-019: Split two-voice staves into separate parts
+
+Estimate 260k, actual 263k (+1%).
+
+| Role                 | Estimate | Actual | Notes                                                               |
+| -------------------- | -------: | -----: | ------------------------------------------------------------------- |
+| planner              |       50 |     55 |                                                                     |
+| implementer          |       65 |     93 | 49k run stopped on the 20% rule, then 44k; ~15 existing tests fixed |
+| test-writer          |       65 |     85 | 75 unit tests plus App, picker and e2e                              |
+| reviewer             |       40 |     30 | approved first time                                                 |
+| implementer (fix)    |       25 |      0 | not needed                                                          |
+| reviewer (re-review) |       15 |      0 | not needed                                                          |
+
+**Why:** the total landed on estimate only because the 40k fix round went unused. The build roles ran 48k over (130k against 178k). The implementer's first run stopped when the spec's "at least 20%" rule split a one-note stray voice in the shared `two-parts.musicxml` fixture; after the main session amended the spec, a second run had to start over and update about 15 existing App, picker, progression and e2e tests. The test-writer also ran long on a large rule table (496 lines of `splitVoices` tests) and on App and picker tests. The planner didn't apply rule 3 because no shared component's code changed, but the cost of changing their tests followed the same +40% pattern.
+
+**Lesson:** a data-model change that alters existing fixtures' output counts as integration work (rule 3), and spec thresholds should be checked against the existing fixtures before estimating (calibration rules 3, 8 and 9).
 
 ### VC-018: Expand repeats in playback and scoring
 
