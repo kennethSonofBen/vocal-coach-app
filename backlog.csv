@@ -3,7 +3,7 @@ VC-006,Project skeleton and npm run check,done,P1,,docs/specs/VC-006.md,150,141,
 VC-007,Load MusicXML and list parts,done,P1,,docs/specs/VC-007.md,175,185,"Import .musicxml/.mxl, parse notes per part (pitch, duration, bar, lyrics), let user pick their part"
 VC-008,Play a selected part,done,P1,,docs/specs/VC-008.md,180,224,"Synthesize one part with Web Audio, with tempo control"
 VC-009,Mic permission and headphones prompt,done,P1,,docs/specs/VC-009.md,115,147,"Ask for mic access, handle allow/deny/unsupported, tell user to wear headphones"
-VC-010,Live pitch detection,idea,P1,,,,,"Pure TS pitch detector, tested with generated sine waves"
+VC-010,Live pitch detection,in-progress,P1,implementer,docs/specs/VC-010.md,185,,"Pure TS pitch detector, tested with generated sine waves"
 VC-011,Score singing against expected notes,idea,P1,,,,,"Compare sung pitch to the note playing now; hit = within ±50 cents for most of the note, allowing for latency and onset settling"
 VC-012,Mix in other parts,idea,P2,,,,,"Play all parts together with per-part volume"
 VC-013,Progressive accompaniment,idea,P2,,,,,"Raise other parts' volume as user passes threshold (e.g. 80% notes hit per run); stages 0/25/50/100%; maybe fade own part last"
