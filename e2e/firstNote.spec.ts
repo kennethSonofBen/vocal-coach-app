@@ -33,17 +33,21 @@ const pageBox = (page: Page, selector: string) =>
     return { x: r.x + g.scrollX, y: r.y + g.scrollY, width: r.width, height: r.height };
   });
 
-/** The block's size and its height within the transport. While playing, the pre-existing
- * `Bar n` readouts (VC-025) push it sideways and the transport itself moves, so its absolute
- * position is compared only before Play and after Stop. */
+/** The block's size and its position within the transport. The transport itself can still
+ * move when the Scoring card changes height across a run, a pre-existing shift tracked in
+ * VC-025, so the block is measured relative to it. */
 const blockLayout = async (page: Page) => {
   const block = await pageBox(page, '.transport__first-note');
   const transport = await pageBox(page, '.transport');
-  return { width: block.width, height: block.height, top: block.y - transport.y };
+  return {
+    width: block.width,
+    height: block.height,
+    left: block.x - transport.x,
+    top: block.y - transport.y,
+  };
 };
 
 test('the first-note block does not move when playback starts and stops', async ({ page }) => {
-  const before = await pageBox(page, '.transport__first-note');
   const layoutBefore = await blockLayout(page);
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
@@ -53,7 +57,7 @@ test('the first-note block does not move when playback starts and stops', async 
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Hear first note' })).toBeEnabled();
-  expect(await pageBox(page, '.transport__first-note')).toEqual(before);
+  expect(await blockLayout(page)).toEqual(layoutBefore);
 });
 
 test('changing the note name or showing "–" does not resize the block', async ({ page }) => {

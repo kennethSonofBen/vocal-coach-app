@@ -1093,22 +1093,24 @@ input[type='checkbox'] {
 }
 
 .transport__readouts {
+  /* Space is reserved even while stopped, so "Bar n" and "Loop n" appearing never rewraps the
+     transport (CLAUDE.md: stable layout). */
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 12px;
+  min-width: 10em;
+  min-height: 1.5em;
+  white-space: nowrap;
   font-family: var(--font-heading);
   font-weight: 600;
 }
 
-.transport__readouts:empty {
-  display: none;
-}
-
 .transport__first-note {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  flex: none;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .transport__first-note-label {
