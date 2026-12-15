@@ -93,6 +93,24 @@ function barAt(score: Score, quarter: number): string | undefined {
   return score.measures[measureIndexAt(score.measures, quarter)]?.number;
 }
 
+const PlayIcon = () => (
+  <svg className="btn__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M8 5v14l11-7z" fill="currentColor" />
+  </svg>
+);
+
+const PauseIcon = () => (
+  <svg className="btn__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor" />
+  </svg>
+);
+
+const StopIcon = () => (
+  <svg className="btn__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M7 7h10v10H7z" fill="currentColor" />
+  </svg>
+);
+
 /** Play/Pause/Resume, Stop, a tempo slider and a volume slider per mix track. */
 export function PlaybackControls({
   score,
@@ -374,30 +392,48 @@ export function PlaybackControls({
   const label = status === 'playing' ? 'Pause' : status === 'paused' ? 'Resume' : 'Play';
 
   return (
-    <section aria-label="Playback">
-      <button type="button" onClick={handlePlayPause} disabled={status === 'stopped' && !range.ok}>
-        {label}
-      </button>{' '}
-      <button type="button" onClick={handleStop} disabled={status === 'stopped'}>
-        Stop
-      </button>
-      <label>
-        Tempo{' '}
-        <input
-          type="range"
-          min={MIN_TEMPO_PERCENT}
-          max={MAX_TEMPO_PERCENT}
-          step={TEMPO_STEP_PERCENT}
-          value={tempoPercent}
-          onChange={(e) => handleTempo(Number(e.target.value))}
-        />
-      </label>
-      <p>{`Tempo: ${tempoPercent}% (${bpm} BPM)`}</p>
-      {status !== 'stopped' && !inGap && bar !== undefined && <p>{`Bar ${bar}`}</p>}
-      {status !== 'stopped' && loop && pass > 0 && <p>{`Loop ${pass}`}</p>}
-      <fieldset>
+    <section aria-label="Playback" className="card transport">
+      <div className="transport__buttons">
+        <button
+          type="button"
+          className="btn btn--round btn--primary"
+          onClick={handlePlayPause}
+          disabled={status === 'stopped' && !range.ok}
+        >
+          {status === 'playing' ? <PauseIcon /> : <PlayIcon />}
+          <span className="visually-hidden">{label}</span>
+        </button>{' '}
+        <button
+          type="button"
+          className="btn btn--round btn--secondary"
+          onClick={handleStop}
+          disabled={status === 'stopped'}
+        >
+          <StopIcon />
+          <span className="visually-hidden">Stop</span>
+        </button>
+      </div>
+      <div className="transport__readouts">
+        {status !== 'stopped' && !inGap && bar !== undefined && <p>{`Bar ${bar}`}</p>}
+        {status !== 'stopped' && loop && pass > 0 && <p>{`Loop ${pass}`}</p>}
+      </div>
+      <div className="transport__tempo">
+        <label className="field">
+          Tempo{' '}
+          <input
+            type="range"
+            min={MIN_TEMPO_PERCENT}
+            max={MAX_TEMPO_PERCENT}
+            step={TEMPO_STEP_PERCENT}
+            value={tempoPercent}
+            onChange={(e) => handleTempo(Number(e.target.value))}
+          />
+        </label>
+        <p>{`Tempo: ${tempoPercent}% (${bpm} BPM)`}</p>
+      </div>
+      <fieldset className="transport__bars">
         <legend>Bars</legend>
-        <label>
+        <label className="field">
           From bar{' '}
           <input
             type="text"
@@ -407,7 +443,7 @@ export function PlaybackControls({
             onChange={(e) => setFromBar(e.target.value)}
           />
         </label>{' '}
-        <label>
+        <label className="field">
           To bar{' '}
           <input
             type="text"
@@ -417,19 +453,28 @@ export function PlaybackControls({
             onChange={(e) => setToBar(e.target.value)}
           />
         </label>{' '}
-        <label>
-          <input type="checkbox" checked={loop} onChange={(e) => handleLoop(e.target.checked)} />{' '}
+        <label className="switch">
+          <input
+            type="checkbox"
+            className="switch__input"
+            checked={loop}
+            onChange={(e) => handleLoop(e.target.checked)}
+          />{' '}
           Loop
         </label>
-        {!range.ok && <p role="alert">{range.error}</p>}
+        {!range.ok && (
+          <p role="alert" className="alert">
+            {range.error}
+          </p>
+        )}
       </fieldset>
-      <fieldset>
+      <fieldset className="mix-grid">
         <legend>Mix</legend>
         {tracks.map((track) => {
           const percent = volumeOf(volumes, track.id, mixOverride);
           return (
-            <div key={track.id}>
-              <label>
+            <div key={track.id} className="mix-grid__row">
+              <label className="field">
                 {track.mine ? 'My part' : track.label}{' '}
                 <input
                   type="range"
@@ -441,11 +486,11 @@ export function PlaybackControls({
                   onChange={(e) => handleVolume(track.id, Number(e.target.value))}
                 />
               </label>{' '}
-              <span>{`${percent}%`}</span>
+              <span className="mix-grid__value">{`${percent}%`}</span>
             </div>
           );
         })}
-        <p>Use headphones so the microphone hears only you.</p>
+        <p className="mix-grid__hint">Use headphones so the microphone hears only you.</p>
       </fieldset>
     </section>
   );
