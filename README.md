@@ -4,24 +4,20 @@ A browser app for practising your part in a piece of choral or ensemble music. Y
 
 ## What it does today
 
-- Opens a score exported from a notation app: `.musicxml`, `.xml` or compressed `.mxl`.
-- Lists the score's parts (for example Soprano, Alto, Tenor, Bass) and lets you pick yours.
-- Parses each part into one plain data model (pitch, timing, bars, lyrics, tempo) for the features below to share.
-- Plays your part with Play, Pause/Resume and Stop, a tempo slider from 50% to 100% of the written tempo, and the current bar number. Notes are sung by a synthesized "ah" voice with gentle vibrato.
+- **Open a score** exported from a notation app (`.musicxml`, `.xml` or compressed `.mxl`), or scan one (see below). Repeats, voltas and D.C./D.S./coda are played in performed order.
+- **Pick your part**, and when two voices share a staff (for example Soprano and Alto), pick your voice.
+- **Play** your part with Play, Pause/Resume and Stop, a tempo slider from 50% to 100% of the written tempo, and the current bar number. Your part is sung by a synthesized "ah" voice; the other parts play softly as accompaniment, with a volume slider for each.
+- **Practise a passage:** choose From bar and To bar to start part-way through, and tick Loop to repeat it with a short gap between passes.
+- **Sing along:** turn on the microphone (headphones recommended) to see your live pitch as a note and cents, and get hit/miss feedback for each note plus a summary at the end of each run. A latency adjustment lines your singing up with the playback.
+- **Progressive accompaniment:** when it is on, each run where you hit at least 80% of the notes brings the other parts in a step (0, 25, 50, 100%), and the last stage mutes your own part.
 
-For now, playback follows the written order (repeats are not expanded), and when two voices share a staff both are played.
+## Scanning sheet music
+
+"Scan sheet music" turns a PDF, scan or photo of printed music into a score, using an optional self-hosted OMR service ([Audiveris](https://github.com/Audiveris/audiveris), free and open source) in [`omr-service/`](omr-service/README.md). Run the service and start the app with `VITE_OMR_URL` set to its address. Without it, convert the file to `.mxl` with Audiveris or MuseScore and open it with "Open score". Recognition is not perfect, so check a scanned score against the original.
 
 ## Planned
 
-The full list, with status and priority, is in [`backlog.csv`](backlog.csv). The main items are:
-
-- Microphone permission, with a prompt to wear headphones
-- Live pitch detection, written in plain TypeScript
-- Score your singing against the notes that are playing
-- Mix in the other parts, raising their volume as you improve
-- Loop a range of bars
-- Pick one voice within a shared staff, and play repeats in performed order
-- Later: scan printed sheet music (OMR)
+Every item in [`backlog.csv`](backlog.csv) is built. New ideas go there as `idea` items.
 
 ## Getting started
 

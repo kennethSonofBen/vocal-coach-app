@@ -18,6 +18,13 @@ export class FakeAudioParam {
     this.events.push({ kind: 'ramp', value, time });
     return this;
   }
+  /** Removes every event at or after `time`, like `AudioParam.cancelScheduledValues`. */
+  cancelScheduledValues(time: number) {
+    const kept = this.events.filter((e) => e.time < time);
+    this.events.length = 0;
+    this.events.push(...kept);
+    return this;
+  }
   /** Value at `time` following the recorded events (linear ramps), starting from `value`. */
   valueAt(time: number): number {
     let current = this.value;
@@ -87,12 +94,38 @@ export class FakeBiquadFilter extends FakeAudioNode {
   }
 }
 
+/** Mic input node from `createMediaStreamSource`. */
+export class FakeMediaStreamSource extends FakeAudioNode {
+  constructor(readonly mediaStream: MediaStream) {
+    super('media-stream-source');
+  }
+}
+
+/** Analyser whose `getFloatTimeDomainData` copies from `signal` (zeros past its end). */
+export class FakeAnalyser extends FakeAudioNode {
+  fftSize = 2048;
+  signal: Float32Array = new Float32Array(0);
+  constructor() {
+    super('analyser');
+  }
+  getFloatTimeDomainData(array: Float32Array) {
+    array.fill(0);
+    array.set(this.signal.subarray(0, array.length));
+  }
+}
+
 export class FakeAudioContext {
   currentTime = 0;
+  sampleRate = 48000;
+  /** Unset by default, like browsers that do not report them. */
+  outputLatency?: number;
+  baseLatency?: number;
   readonly destination = new FakeAudioNode('destination');
   readonly oscillators: FakeOscillator[] = [];
   readonly gains: FakeGain[] = [];
   readonly filters: FakeBiquadFilter[] = [];
+  readonly mediaStreamSources: FakeMediaStreamSource[] = [];
+  readonly analysers: FakeAnalyser[] = [];
   resumeCalls = 0;
   closed = false;
 
@@ -109,6 +142,16 @@ export class FakeAudioContext {
   createBiquadFilter() {
     const node = new FakeBiquadFilter();
     this.filters.push(node);
+    return node;
+  }
+  createMediaStreamSource(mediaStream: MediaStream) {
+    const node = new FakeMediaStreamSource(mediaStream);
+    this.mediaStreamSources.push(node);
+    return node;
+  }
+  createAnalyser() {
+    const node = new FakeAnalyser();
+    this.analysers.push(node);
     return node;
   }
   resume() {

@@ -30,3 +30,11 @@ export const VIBRATO_RATE_HZ = 5.5;
 export const VIBRATO_DEPTH_CENTS = 15;
 export const VIBRATO_DELAY_SEC = 0.25;
 export const VIBRATO_FADE_SEC = 0.3;
+
+/** Accompaniment (the other parts): a soft plain tone, no vibrato and no formants, so the user's
+ * own part (the "ah" voice) stays easy to pick out. Uses the same attack and release as above. */
+export const ACCOMPANIMENT_WAVEFORM: OscillatorType = 'triangle';
+export const ACCOMPANIMENT_PEAK_GAIN = 0.25;
+
+/** Initial volume of every accompaniment track (0–1); the user's own track starts at 1. */
+export const DEFAULT_ACCOMPANIMENT_GAIN = 0.5;

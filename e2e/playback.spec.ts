@@ -1,61 +1,34 @@
-import { expect, test, type Page } from '@playwright/test';
-
-interface Recorded {
-  frequency: number;
-  /** AudioContext time passed to start(). */
-  when: number;
-  /** performance.now() when start() was called. */
-  calledAt: number;
-}
-
-// Runs in the page before the app: records every oscillator's frequency and start() call.
-// Written against `globalThis` because the e2e tsconfig has no DOM types.
-function spyOnOscillators() {
-  const g = globalThis as unknown as {
-    __oscillators: Recorded[];
-    AudioContext: { prototype: { createOscillator(): unknown } };
-    performance: { now(): number };
-  };
-  g.__oscillators = [];
-  const proto = g.AudioContext.prototype;
-  const original = proto.createOscillator;
-  proto.createOscillator = function (this: unknown) {
-    const osc = original.call(this) as {
-      frequency: { value: number };
-      start(when?: number): void;
-    };
-    const start = osc.start.bind(osc);
-    osc.start = (when = 0) => {
-      g.__oscillators.push({
-        frequency: osc.frequency.value,
-        when,
-        calledAt: g.performance.now(),
-      });
-      start(when);
-    };
-    return osc;
-  };
-}
-
-const recorded = (page: Page) =>
-  page.evaluate(() => (globalThis as unknown as { __oscillators: Recorded[] }).__oscillators);
+import { expect, test } from '@playwright/test';
+import { recorded, spyOnOscillators, type Recorded } from './oscillatorSpy.ts';
 
 const near = (values: number[], target: number) => values.some((f) => Math.abs(f - target) < 0.5);
+const nearOfType = (oscs: Recorded[], target: number, type: string) =>
+  near(
+    oscs.filter((o) => o.type === type).map((o) => o.frequency),
+    target,
+  );
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(spyOnOscillators);
   await page.goto('/');
   await page.getByLabel('Open score').setInputFiles('src/score/fixtures/two-parts.musicxml');
-  await page.getByRole('radio', { name: /^Tenor/ }).check();
+  const tenor = page.getByRole('radio', { name: /^Tenor/ });
+  await expect(tenor).toBeVisible({ timeout: 5000 }); // score loaded
+  await tenor.check();
 });
 
-test('plays the Tenor part and ends by itself', async ({ page }) => {
+test('plays the Tenor part mixed with the Soprano and ends by itself', async ({ page }) => {
+  const mix = page.getByRole('group', { name: 'Mix' });
+  await expect(mix.getByRole('slider', { name: 'My part' })).toHaveValue('100');
+  await expect(mix.getByRole('slider', { name: 'Soprano', exact: true })).toHaveValue('50');
+  await expect(mix).toContainText(/Soprano\s*50%/);
+  await expect(mix).toContainText('Use headphones so the microphone hears only you.');
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(page.getByText(/^Bar [01]$/)).toBeVisible();
-  const frequencies = (await recorded(page)).map((o) => o.frequency);
-  expect(near(frequencies, 196.0)).toBe(true); // G3, first Tenor note
-  expect(near(frequencies, 392.0)).toBe(false); // G4, Soprano only
+  const oscs = await recorded(page);
+  expect(nearOfType(oscs, 196.0, 'sawtooth')).toBe(true); // G3, first Tenor note (my part)
+  expect(nearOfType(oscs, 392.0, 'triangle')).toBe(true); // G4, Soprano accompaniment
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 15_000 });
 });
 
@@ -76,4 +49,17 @@ test('Stop right after Play returns to Play with no bar shown', async ({ page })
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(page.getByText(/^Bar /)).toHaveCount(0);
+});
+
+test('progressive accompaniment fixes the Mix at stage 1 until turned off', async ({ page }) => {
+  const soprano = page.getByRole('group', { name: 'Mix' }).getByRole('slider', {
+    name: 'Soprano',
+    exact: true,
+  });
+  await page.getByRole('checkbox', { name: 'Progressive accompaniment' }).check();
+  await expect(page.getByText('Stage 1 of 5')).toBeVisible();
+  await expect(soprano).toHaveValue('0');
+  await expect(soprano).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Progressive accompaniment' }).uncheck();
+  await expect(soprano).toBeEnabled();
 });

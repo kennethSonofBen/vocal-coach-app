@@ -1,59 +1,206 @@
 import { useEffect, useRef, useState } from 'react';
+import type { AudioContextHolder, Closable } from '../../audio/audioContext.ts';
 import {
-  createPartPlayer,
-  type AudioContextLike,
-  type PartPlayer,
-} from '../../audio/partPlayer.ts';
+  createMixPlayer,
+  MINE_TRACK_ID,
+  mixTracks,
+  type MixPlayer,
+  type MixPlayerOptions,
+} from '../../audio/mixPlayer.ts';
+import type { AudioContextLike } from '../../audio/partPlayer.ts';
+import { PROGRESSION_RAMP_SEC } from '../progression/progression.ts';
 import { measureIndexAt } from '../../audio/playbackClock.ts';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
 import type { Score } from '../../score/types.ts';
+import { selectNotes } from '../../score/voices.ts';
+import { resolveBarRange } from './barRange.ts';
 
-export type CreatePlayer = (ctx: AudioContextLike, score: Score, partId: string) => PartPlayer;
+export type CreatePlayer = (
+  ctx: AudioContextLike,
+  score: Score,
+  partId: string,
+  voice?: string,
+  options?: MixPlayerOptions,
+) => MixPlayer;
 
 export interface PlaybackControlsProps {
   score: Score;
   partId: string;
+  /** Voice of the part to play (`note.voice`); undefined plays all voices. */
+  voice?: string;
   /** Player factory; tests pass a fake (jsdom has no Web Audio). */
   createPlayer?: CreatePlayer;
+  /** Shared AudioContext (used on the first Play, never closed here). Without it the controls
+   * create their own context and close it on unmount. */
+  audio?: AudioContextHolder<AudioContextLike & Closable>;
+  /** A run starts: Play from stopped, or the next pass of a loop. Pause/Resume and tempo changes
+   * stay in the same run. `toQuarter` is set when a "To bar" is given. */
+  onRunStart?: (player: MixPlayer, fromQuarter: number, rate: number, toQuarter?: number) => void;
+  /** A run ends: `true` when the part (or bar range) played to its end; `false` on Stop, part or
+   * voice change or unmount. */
+  onRunEnd?: (completed: boolean) => void;
+  /** Mix values set from outside (progressive mode): while set, the Mix sliders are disabled
+   * and show these values. */
+  mixOverride?: MixOverride;
+}
+
+export interface MixOverride {
+  minePercent: number;
+  accompanimentPercent: number;
 }
 
 type Status = 'stopped' | 'playing' | 'paused';
 
+/** Silent breath between two passes of a loop, in seconds. */
+export const LOOP_GAP_SEC = 1;
+
+/** The range a run plays: `toQuarter` only when a "To bar" is given. */
+interface PlayRange {
+  fromQuarter: number;
+  toQuarter?: number;
+}
+
 const MIN_TEMPO_PERCENT = 50;
 const MAX_TEMPO_PERCENT = 100;
 const TEMPO_STEP_PERCENT = 5;
+const VOLUME_STEP_PERCENT = 5;
+const MINE_DEFAULT_PERCENT = 100;
+const ACCOMPANIMENT_DEFAULT_PERCENT = 50;
+
+/** Slider value of a track: the override, the moved value, or the default. */
+function volumeOf(
+  volumes: Record<string, number>,
+  id: string,
+  override: MixOverride | undefined,
+): number {
+  if (override) return overridePercent(override, id);
+  return (
+    volumes[id] ?? (id === MINE_TRACK_ID ? MINE_DEFAULT_PERCENT : ACCOMPANIMENT_DEFAULT_PERCENT)
+  );
+}
+
+function overridePercent(override: MixOverride, id: string): number {
+  return id === MINE_TRACK_ID ? override.minePercent : override.accompanimentPercent;
+}
+
+/** Volume percent of every track under `override`. */
+function overrideVolumes(override: MixOverride, ids: readonly string[]): Record<string, number> {
+  return Object.fromEntries(ids.map((id) => [id, overridePercent(override, id)]));
+}
 
 /** Printed number of the measure at `quarter`. */
 function barAt(score: Score, quarter: number): string | undefined {
   return score.measures[measureIndexAt(score.measures, quarter)]?.number;
 }
 
-/** Play/Pause/Resume, Stop and a tempo slider for the selected part. */
+/** Play/Pause/Resume, Stop, a tempo slider and a volume slider per mix track. */
 export function PlaybackControls({
   score,
   partId,
-  createPlayer = createPartPlayer,
+  voice,
+  createPlayer = createMixPlayer,
+  audio,
+  onRunStart,
+  onRunEnd,
+  mixOverride,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
   const [tempoPercent, setTempoPercent] = useState(MAX_TEMPO_PERCENT);
-  const [shown, setShown] = useState({ score, partId });
-  const ctxRef = useRef<(AudioContextLike & { close(): Promise<void> }) | undefined>(undefined);
-  const playerRef = useRef<PartPlayer | undefined>(undefined);
+  const [shown, setShown] = useState({ score, partId, voice });
+  // Volume percent per track id, only for sliders the user moved.
+  const [volumes, setVolumes] = useState<Record<string, number>>({});
+  const [lastOverride, setLastOverride] = useState(mixOverride);
+  const [fromBar, setFromBar] = useState('');
+  const [toBar, setToBar] = useState('');
+  const [loop, setLoop] = useState(false);
+  // Loop pass shown as "Loop n" (1 on the first pass).
+  const [pass, setPass] = useState(0);
+  // Between two loop passes: the status stays `playing` (or `paused`), but nothing sounds.
+  const [inGap, setInGap] = useState(false);
+  // Live copy of `inGap`: onEnded (a timer) enters the gap before React re-renders, so click
+  // handlers decide from this ref, not from the render's `inGap`.
+  const inGapRef = useRef(false);
+  // Only a context the controls created themselves (no `audio` holder) is kept and closed here.
+  const ctxRef = useRef<(AudioContextLike & Closable) | undefined>(undefined);
+  const playerRef = useRef<MixPlayer | undefined>(undefined);
+  const runningRef = useRef(false);
+  const onRunEndRef = useRef(onRunEnd);
+  const loopRef = useRef(loop);
+  const rangeRef = useRef<PlayRange>({ fromQuarter: 0 });
+  const gapTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Starts the next loop pass with the current props; set each render.
+  const nextPassRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    onRunEndRef.current = onRunEnd;
+    loopRef.current = loop;
+  });
 
-  // A new score or part starts in the stopped state (the effect below stops the old player).
-  if (shown.score !== score || shown.partId !== partId) {
-    setShown({ score, partId });
+  const clearGapTimer = () => {
+    clearTimeout(gapTimerRef.current);
+    gapTimerRef.current = undefined;
+  };
+
+  const setGap = (on: boolean) => {
+    inGapRef.current = on;
+    setInGap(on);
+  };
+
+  // A new score, part or voice starts in the stopped state (the effect below stops the old player).
+  const selectionChanged =
+    shown.score !== score || shown.partId !== partId || shown.voice !== voice;
+  if (selectionChanged) {
+    setShown({ score, partId, voice });
     setStatus('stopped');
     setBar(undefined);
+    setVolumes({});
+    setFromBar('');
+    setToBar('');
+    setLoop(false);
+    setPass(0);
+    setInGap(false);
+  }
+
+  const tracks = mixTracks(score, partId, voice);
+  const trackIds = tracks.map((t) => t.id);
+  const overrideMine = mixOverride?.minePercent;
+  const overrideAccompaniment = mixOverride?.accompanimentPercent;
+  if (
+    lastOverride?.minePercent !== overrideMine ||
+    lastOverride?.accompanimentPercent !== overrideAccompaniment
+  ) {
+    setLastOverride(mixOverride);
+    // Override turned off: its last values become the manual values, so nothing jumps. A new
+    // selection in the same render starts from the defaults instead (its reset wins).
+    if (lastOverride && !mixOverride && !selectionChanged) {
+      setVolumes(overrideVolumes(lastOverride, trackIds));
+    }
   }
 
   useEffect(() => {
     return () => {
+      clearTimeout(gapTimerRef.current);
+      gapTimerRef.current = undefined;
+      inGapRef.current = false;
       playerRef.current?.stop();
       playerRef.current = undefined;
+      if (runningRef.current) {
+        runningRef.current = false;
+        onRunEndRef.current?.(false);
+      }
     };
-  }, [score, partId]);
+  }, [score, partId, voice]);
+
+  // Pushes override changes to a live (or stopped, reused) player.
+  const trackKey = trackIds.join('\n');
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || overrideMine === undefined || overrideAccompaniment === undefined) return;
+    const override = { minePercent: overrideMine, accompanimentPercent: overrideAccompaniment };
+    for (const id of trackKey.split('\n')) {
+      player.setTrackGain(id, overridePercent(override, id) / 100, PROGRESSION_RAMP_SEC);
+    }
+  }, [overrideMine, overrideAccompaniment, trackKey]);
 
   useEffect(() => {
     return () => {
@@ -63,53 +210,155 @@ export function PlaybackControls({
   }, []);
 
   useEffect(() => {
-    if (status !== 'playing') return;
+    if (status !== 'playing' || inGap) return;
     let frame = requestAnimationFrame(function update() {
       const player = playerRef.current;
-      if (player) setBar(barAt(score, player.positionQuarter()));
+      if (player) {
+        // At the range end the position is clamped to `toQuarter`, the start of the next bar:
+        // keep showing the last bar of the range.
+        const quarter = player.positionQuarter();
+        const to = rangeRef.current.toQuarter;
+        if (to === undefined || quarter < to) setBar(barAt(score, quarter));
+      }
       frame = requestAnimationFrame(update);
     });
     return () => cancelAnimationFrame(frame);
-  }, [status, score]);
+  }, [status, inGap, score]);
+
+  useEffect(() => {
+    nextPassRef.current = () => {
+      const player = playerRef.current;
+      if (!player) return;
+      setGap(false);
+      setPass((n) => n + 1);
+      startPass(player);
+    };
+  });
 
   const part = score.parts.find((p) => p.id === partId);
-  if (!part || part.notes.length === 0) return null;
+  if (!part || selectNotes(part, voice).length === 0) return null;
 
   const rate = tempoPercent / 100;
+  const range = resolveBarRange(score.measures, fromBar, toBar);
   const bpm = Math.round(buildTempoMap(score.tempos).segments[0].bpm * rate);
 
-  const getPlayer = (): PartPlayer => {
+  // Created on the first Play click (a user gesture), so autoplay rules are met.
+  const getContext = (): AudioContextLike =>
+    audio?.get() ?? (ctxRef.current ??= new AudioContext());
+
+  const endRun = (completed: boolean) => {
+    if (!runningRef.current) return;
+    runningRef.current = false;
+    onRunEnd?.(completed);
+  };
+
+  const getPlayer = (): MixPlayer => {
     if (playerRef.current) return playerRef.current;
-    // Created on the first Play click (a user gesture), so autoplay rules are met.
-    ctxRef.current ??= new AudioContext();
-    const player = createPlayer(ctxRef.current, score, partId);
+    const ctx = getContext();
+    const moved = Object.entries(mixOverride ? overrideVolumes(mixOverride, trackIds) : volumes);
+    const options: MixPlayerOptions | undefined =
+      moved.length > 0
+        ? { gains: Object.fromEntries(moved.map(([id, percent]) => [id, percent / 100])) }
+        : undefined;
+    const player = options
+      ? createPlayer(ctx, score, partId, voice, options)
+      : voice === undefined
+        ? createPlayer(ctx, score, partId)
+        : createPlayer(ctx, score, partId, voice);
     player.setRate(rate);
     player.onEnded = () => {
       if (playerRef.current !== player) return;
-      setStatus('stopped');
       setBar(undefined);
+      if (runningRef.current) {
+        runningRef.current = false;
+        onRunEndRef.current?.(true);
+      }
+      if (loopRef.current) {
+        setGap(true);
+        clearGapTimer();
+        gapTimerRef.current = setTimeout(() => {
+          gapTimerRef.current = undefined;
+          nextPassRef.current();
+        }, LOOP_GAP_SEC * 1000);
+      } else {
+        setStatus('stopped');
+        setPass(0);
+      }
     };
     playerRef.current = player;
     return player;
   };
 
+  /** Starts a run (a first Play or a loop pass) over `rangeRef`. */
+  const startPass = (player: MixPlayer) => {
+    const { fromQuarter, toQuarter } = rangeRef.current;
+    void Promise.resolve(getContext().resume()).catch(() => {});
+    runningRef.current = true;
+    if (toQuarter === undefined) {
+      player.play(fromQuarter);
+      onRunStart?.(player, fromQuarter, rate);
+    } else {
+      player.play(fromQuarter, toQuarter);
+      onRunStart?.(player, fromQuarter, rate, toQuarter);
+    }
+  };
+
   const handlePlayPause = () => {
     const player = getPlayer();
+    if (inGapRef.current) {
+      if (status === 'playing') {
+        clearGapTimer();
+        setStatus('paused');
+      } else {
+        // Resume in the gap: the next pass starts at once.
+        setStatus('playing');
+        nextPassRef.current();
+      }
+      return;
+    }
     if (status === 'playing') {
       player.pause();
       setStatus('paused');
-    } else {
-      void ctxRef.current?.resume();
+    } else if (status === 'paused') {
+      void Promise.resolve(getContext().resume()).catch(() => {});
       player.play();
       setStatus('playing');
+    } else {
+      if (!range.ok) return;
+      rangeRef.current =
+        fromBar.trim() === '' && toBar.trim() === ''
+          ? { fromQuarter: 0 }
+          : {
+              fromQuarter: range.fromQuarter,
+              toQuarter: toBar.trim() === '' ? undefined : range.toQuarter,
+            };
+      setStatus('playing');
+      setPass(1);
+      startPass(player);
     }
     setBar(barAt(score, player.positionQuarter()));
   };
 
   const handleStop = () => {
-    playerRef.current?.stop();
+    clearGapTimer();
+    if (!inGapRef.current) playerRef.current?.stop();
+    setGap(false);
+    setPass(0);
     setStatus('stopped');
     setBar(undefined);
+    endRun(false);
+  };
+
+  const handleLoop = (on: boolean) => {
+    setLoop(on);
+    loopRef.current = on;
+    if (!on && inGapRef.current) {
+      // Turned off between passes: playback stops at once.
+      clearGapTimer();
+      setGap(false);
+      setPass(0);
+      setStatus('stopped');
+    }
   };
 
   const handleTempo = (percent: number) => {
@@ -117,11 +366,16 @@ export function PlaybackControls({
     playerRef.current?.setRate(percent / 100);
   };
 
+  const handleVolume = (id: string, percent: number) => {
+    setVolumes((current) => ({ ...current, [id]: percent }));
+    playerRef.current?.setTrackGain(id, percent / 100);
+  };
+
   const label = status === 'playing' ? 'Pause' : status === 'paused' ? 'Resume' : 'Play';
 
   return (
     <section aria-label="Playback">
-      <button type="button" onClick={handlePlayPause}>
+      <button type="button" onClick={handlePlayPause} disabled={status === 'stopped' && !range.ok}>
         {label}
       </button>{' '}
       <button type="button" onClick={handleStop} disabled={status === 'stopped'}>
@@ -139,7 +393,60 @@ export function PlaybackControls({
         />
       </label>
       <p>{`Tempo: ${tempoPercent}% (${bpm} BPM)`}</p>
-      {status !== 'stopped' && bar !== undefined && <p>{`Bar ${bar}`}</p>}
+      {status !== 'stopped' && !inGap && bar !== undefined && <p>{`Bar ${bar}`}</p>}
+      {status !== 'stopped' && loop && pass > 0 && <p>{`Loop ${pass}`}</p>}
+      <fieldset>
+        <legend>Bars</legend>
+        <label>
+          From bar{' '}
+          <input
+            type="text"
+            size={4}
+            value={fromBar}
+            disabled={status !== 'stopped'}
+            onChange={(e) => setFromBar(e.target.value)}
+          />
+        </label>{' '}
+        <label>
+          To bar{' '}
+          <input
+            type="text"
+            size={4}
+            value={toBar}
+            disabled={status !== 'stopped'}
+            onChange={(e) => setToBar(e.target.value)}
+          />
+        </label>{' '}
+        <label>
+          <input type="checkbox" checked={loop} onChange={(e) => handleLoop(e.target.checked)} />{' '}
+          Loop
+        </label>
+        {!range.ok && <p role="alert">{range.error}</p>}
+      </fieldset>
+      <fieldset>
+        <legend>Mix</legend>
+        {tracks.map((track) => {
+          const percent = volumeOf(volumes, track.id, mixOverride);
+          return (
+            <div key={track.id}>
+              <label>
+                {track.mine ? 'My part' : track.label}{' '}
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={VOLUME_STEP_PERCENT}
+                  value={percent}
+                  disabled={mixOverride !== undefined}
+                  onChange={(e) => handleVolume(track.id, Number(e.target.value))}
+                />
+              </label>{' '}
+              <span>{`${percent}%`}</span>
+            </div>
+          );
+        })}
+        <p>Use headphones so the microphone hears only you.</p>
+      </fieldset>
     </section>
   );
 }

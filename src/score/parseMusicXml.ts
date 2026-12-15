@@ -1,5 +1,14 @@
 import { ScoreParseError } from './errors.ts';
-import type { Lyric, Measure, Note, Part, Score, TempoMark, TimeSignature } from './types.ts';
+import type {
+  Lyric,
+  Measure,
+  Note,
+  Part,
+  RepeatMarks,
+  Score,
+  TempoMark,
+  TimeSignature,
+} from './types.ts';
 
 const STEP_SEMITONES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const SYLLABIC = new Set(['single', 'begin', 'middle', 'end']);
@@ -17,6 +26,7 @@ interface RawMeasure {
   number: string;
   durationQuarter: number;
   timeSignature?: TimeSignature;
+  marks?: RepeatMarks;
 }
 interface RawPart {
   notes: RawNote[];
@@ -92,6 +102,73 @@ function tieTypes(note: Element): Set<string> {
   return new Set(childElements(note, 'tie').map((t) => t.getAttribute('type') ?? ''));
 }
 
+/** Ending numbers such as "1", "1, 2" or "1-3"; empty or unparsable gives [1]. */
+export function parseEndingNumbers(text: string | null): number[] {
+  const numbers: number[] = [];
+  const tokens = (text ?? '').replace(/\s*-\s*/g, '-').split(/[\s,]+/);
+  for (const token of tokens) {
+    const range = /^(\d+)-(\d+)$/.exec(token);
+    if (range) {
+      const [lo, hi] = [Number(range[1]), Number(range[2])];
+      if (lo >= 1 && hi >= lo && hi - lo <= 100) {
+        for (let n = lo; n <= hi; n++) numbers.push(n);
+      }
+      continue;
+    }
+    const single = /^(\d+)\.?$/.exec(token);
+    if (single && Number(single[1]) >= 1) numbers.push(Number(single[1]));
+  }
+  const unique = [...new Set(numbers)];
+  return unique.length > 0 ? unique : [1];
+}
+
+/** Reads `<repeat>` and `<ending>` from a `<barline>` into `marks`. */
+function readBarline(barline: Element, marks: RepeatMarks): void {
+  const repeat = firstChild(barline, 'repeat');
+  const direction = repeat?.getAttribute('direction');
+  if (direction === 'forward') marks.forwardRepeat = true;
+  if (repeat && direction === 'backward') {
+    const times = Number(repeat.getAttribute('times'));
+    const valid = repeat.hasAttribute('times') && Number.isInteger(times) && times >= 1;
+    marks.backwardRepeat = { times: valid ? times : 2 };
+  }
+  const ending = firstChild(barline, 'ending');
+  const type = ending?.getAttribute('type');
+  if (ending && type === 'start') {
+    marks.endingStart = parseEndingNumbers(ending.getAttribute('number'));
+  }
+  if (type === 'stop' || type === 'discontinue') marks.endingStop = true;
+}
+
+/** Reads the jump attributes of a `<sound>` element into `marks`. */
+function readSoundJumps(sound: Element, marks: RepeatMarks): void {
+  const text = (name: string) => sound.getAttribute(name) ?? undefined;
+  const segno = text('segno');
+  const coda = text('coda');
+  const tocoda = text('tocoda');
+  const dalsegno = text('dalsegno');
+  if (segno !== undefined) marks.segno = segno;
+  if (coda !== undefined) marks.coda = coda;
+  if (tocoda !== undefined) marks.tocoda = tocoda;
+  if (dalsegno !== undefined) marks.dalsegno = dalsegno;
+  if (sound.getAttribute('dacapo') === 'yes') marks.dacapo = true;
+  if (sound.hasAttribute('fine')) marks.fine = true;
+}
+
+/** Merges marks of the same measure from several parts. */
+function mergeMarks(all: (RepeatMarks | undefined)[]): RepeatMarks | undefined {
+  const merged: RepeatMarks = {};
+  for (const marks of all) {
+    if (!marks) continue;
+    const endingStart = merged.endingStart;
+    Object.assign(merged, { ...marks, ...merged });
+    if (endingStart && marks.endingStart) {
+      merged.endingStart = [...new Set([...endingStart, ...marks.endingStart])];
+    }
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
 function parsePart(part: Element): RawPart {
   const notes: RawNote[] = [];
   const measures: RawMeasure[] = [];
@@ -107,6 +184,7 @@ function parsePart(part: Element): RawPart {
     let maxPos = 0;
     let lastStart = 0;
     let timeSignature: TimeSignature | undefined;
+    const marks: RepeatMarks = {};
     const toQuarter = (d: number) => d / divisions;
     const move = (d: number) => {
       pos = Math.max(0, pos + d);
@@ -147,6 +225,9 @@ function parsePart(part: Element): RawPart {
           break;
         case 'sound':
           addTempo(el);
+          break;
+        case 'barline':
+          readBarline(el, marks);
           break;
         case 'note': {
           if (firstChild(el, 'grace')) break;
@@ -194,10 +275,15 @@ function parsePart(part: Element): RawPart {
       }
     }
 
+    for (const sound of Array.from(measure.getElementsByTagName('sound'))) {
+      readSoundJumps(sound, marks);
+    }
+
     measures.push({
       number: measure.getAttribute('number') ?? String(measureIndex + 1),
       durationQuarter: toQuarter(maxPos),
       timeSignature,
+      ...(Object.keys(marks).length > 0 ? { marks } : {}),
     });
   });
 
@@ -222,12 +308,14 @@ function buildMeasures(rawParts: RawPart[]): Measure[] {
     const inParts = rawParts.map((p) => p.measures[index]).filter((m) => m !== undefined);
     const durationQuarter = Math.max(0, ...inParts.map((m) => m.durationQuarter));
     timeSignature = inParts.find((m) => m.timeSignature)?.timeSignature ?? timeSignature;
+    const marks = mergeMarks(inParts.map((m) => m.marks));
     measures.push({
       index,
       number: inParts[0]?.number ?? String(index + 1),
       startQuarter: start,
       durationQuarter,
       timeSignature,
+      ...(marks ? { marks } : {}),
     });
     start += durationQuarter;
   }
