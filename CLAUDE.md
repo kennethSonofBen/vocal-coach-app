@@ -38,5 +38,6 @@ A Claude Code hook in `.claude/settings.json` (`SubagentStop`) runs `scripts/for
 ## Agents and backlog
 
 - Work is tracked in `backlog.csv`; rules in `docs/backlog.md`. Check it with `node scripts/check-backlog.mjs`.
-- Agents in `.claude/agents/`: `planner`, `implementer`, `test-writer`, `reviewer`.
+- Agents in `.claude/agents/`: `planner`, `implementer`, `test-writer`, `reviewer`, and `retro` for the lessons-learnt step after `done`.
+- Estimates learn from past items: `retro` records estimate vs actual in `docs/lessons.md`, and the `planner` applies its calibration rules.
 - Only the owner moves items to `ready`. Only the main session edits `backlog.csv`.

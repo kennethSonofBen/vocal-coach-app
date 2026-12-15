@@ -63,13 +63,14 @@ Audio logic stays in pure functions, separate from React. Automated runs have no
 
 The project is also a place to practise agentic workflows with [Claude Code](https://claude.com/claude-code). Work is tracked in [`backlog.csv`](backlog.csv); the rules are in [`docs/backlog.md`](docs/backlog.md). Each item moves through `idea → refined → ready → in-progress → review → done`.
 
-Four subagents in [`.claude/agents/`](.claude/agents/) do the work:
+Five subagents in [`.claude/agents/`](.claude/agents/) do the work:
 
 - **planner** turns an idea into a spec in `docs/specs/` with acceptance criteria and a token estimate.
 - **implementer** builds a `ready` item, staying within its spec.
 - **test-writer** writes tests from the spec's acceptance criteria.
 - **reviewer** checks the change against the spec and marks it `done`.
+- **retro** runs the lessons-learnt step: it compares the token estimate with the actual, records why they differ in [`docs/lessons.md`](docs/lessons.md) and updates the calibration rules the planner applies to the next estimate.
 
-Only the owner moves an item to `ready`, and only the main session edits `backlog.csv`. In Claude Code, `/backlog` shows the board, `/backlog add <title>` adds an idea and `/backlog refine <id>` asks the planner for a spec. Check the file with `node scripts/check-backlog.mjs`.
+Only the owner moves an item to `ready`, and only the main session edits `backlog.csv`. In Claude Code, `/backlog` shows the board, `/backlog add <title>` adds an idea `/backlog refine <id>` asks the planner for a spec and `/backlog retro <id>` runs the lessons-learnt step. Check the file with `node scripts/check-backlog.mjs`.
 
 See [`CLAUDE.md`](CLAUDE.md) for the full project rules.
