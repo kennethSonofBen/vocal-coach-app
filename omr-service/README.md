@@ -13,7 +13,7 @@ docker run --rm -p 4319:4319 vocal-coach-omr
 curl http://localhost:4319/health   # {"ok":true}
 ```
 
-The image installs a pinned Audiveris release (`AUDIVERIS_VERSION` build argument). It is not built in CI; if the download fails, check the `.deb` asset name on the [releases page](https://github.com/Audiveris/audiveris/releases) and pass `--build-arg AUDIVERIS_DEB=<name>`.
+The image installs a pinned Audiveris release (`AUDIVERIS_VERSION` build argument). The version (5.3.1), the `.deb` asset name and the install path `/opt/audiveris/bin/Audiveris` were written without being able to check the releases page, so treat them as unverified until the image has been built once. It is not built in CI; if the download fails, check the `.deb` asset name on the [releases page](https://github.com/Audiveris/audiveris/releases) and pass `--build-arg AUDIVERIS_DEB=<name>`.
 
 ## Run locally
 
@@ -34,6 +34,10 @@ node omr-service/server.mjs
 | `OMR_ALLOW_ORIGIN` | `*`                                           | `Access-Control-Allow-Origin`; set it to the app's origin |
 
 `{in}` and `{out}` are replaced by an input file and an output directory that the service creates in a fresh temp directory (removed after each request). The first `.mxl` written under `{out}` is returned, else the first `.musicxml`/`.xml`. One conversion runs at a time; others get 503.
+
+## Security
+
+The service has no authentication and `node server.mjs` listens on every network interface, so other machines on your network can reach it. With the default `OMR_ALLOW_ORIGIN=*`, any website you visit can also send it files to convert (it stores nothing, but it can use your CPU). Set `OMR_ALLOW_ORIGIN` to the app's origin, and run it only on a machine or network you trust.
 
 ## API
 
