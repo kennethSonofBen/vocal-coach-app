@@ -61,6 +61,33 @@ const randomId = () =>
 const scanResultFile = (bytes: ArrayBuffer, stem: string) =>
   new File([bytes], `${stem}.${isZip(new Uint8Array(bytes)) ? 'mxl' : 'musicxml'}`);
 
+/** Decorative icon of the "Open score" card. */
+const ScoreIcon = () => (
+  <svg className="open-card__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path
+      d="M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+/** Decorative icon of the "Scan sheet music" card. */
+const ScanIcon = () => (
+  <svg className="open-card__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path
+      d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 /** Opens a MusicXML score and lets the user pick the part they will sing. */
 export function ScorePicker({
   onSelect,
@@ -91,6 +118,8 @@ export function ScorePicker({
   const radioName = useId();
   const voiceRadioName = useId();
   const recentHeadingId = useId();
+  const openDescId = useId();
+  const scanDescId = useId();
 
   // Picking a part (again) resets the voice to "All voices".
   const select = (loaded: Score, id: string) => {
@@ -243,82 +272,121 @@ export function ScorePicker({
   const voices = selectedPart ? partVoices(selectedPart) : [];
 
   return (
-    <section>
-      <label>
-        Open score{' '}
-        <input
-          type="file"
-          accept=".musicxml,.xml,.mxl"
-          disabled={scanning}
-          onChange={(e) => void handleFile(e)}
-        />
-      </label>{' '}
-      <label>
-        Scan sheet music{' '}
-        <input
-          type="file"
-          accept=".pdf,.png,.jpg,.jpeg"
-          disabled={!omrUrl || scanning}
-          onChange={(e) => void handleScan(e)}
-        />
-      </label>
-      {!omrUrl && <p>{NO_SERVICE_NOTE}</p>}
+    <section className="score-picker">
+      {!score && (
+        <div className="hero">
+          <h2>What are you singing today?</h2>
+          <p>Open a MusicXML score or scan a page of sheet music, then choose the part you sing.</p>
+        </div>
+      )}
+      <div className={score ? 'open-cards open-cards--compact' : 'open-cards'}>
+        <div className="open-card">
+          <label className="open-card__label">
+            <ScoreIcon />
+            <span className="open-card__title">Open score</span>{' '}
+            <input
+              type="file"
+              className="visually-hidden"
+              accept=".musicxml,.xml,.mxl"
+              aria-describedby={openDescId}
+              disabled={scanning}
+              onChange={(e) => void handleFile(e)}
+            />
+          </label>
+          <p id={openDescId} className="open-card__desc">
+            A MusicXML file (.musicxml, .xml or .mxl).
+          </p>
+        </div>
+        <div className="open-card">
+          <label className="open-card__label">
+            <ScanIcon />
+            <span className="open-card__title">Scan sheet music</span>{' '}
+            <input
+              type="file"
+              className="visually-hidden"
+              accept=".pdf,.png,.jpg,.jpeg"
+              aria-describedby={scanDescId}
+              disabled={!omrUrl || scanning}
+              onChange={(e) => void handleScan(e)}
+            />
+          </label>
+          <p id={scanDescId} className="open-card__desc">
+            A PDF or photo of printed music, read for you.
+          </p>
+        </div>
+      </div>
+      {!omrUrl && <p className="muted small">{NO_SERVICE_NOTE}</p>}
       {scanning && (
-        <p>
-          <span role="status">Scanning… this can take a minute.</span>{' '}
-          <button type="button" onClick={cancelScan}>
-            Cancel
-          </button>
-        </p>
+        <div className="banner banner--info">
+          <p className="banner__row">
+            <span role="status">Scanning… this can take a minute.</span>{' '}
+            <button type="button" className="btn btn--secondary" onClick={cancelScan}>
+              Cancel
+            </button>
+          </p>
+          <div className="indeterminate" aria-hidden="true" />
+        </div>
       )}
       {recent && (
         <section aria-labelledby={recentHeadingId}>
           <h3 id={recentHeadingId}>Recent scans</h3>
-          <ul>
+          <ul className="recent-grid">
             {recent.map((info) => (
-              <li key={info.id}>
-                <span>{info.name}</span>{' '}
-                <time dateTime={new Date(info.savedAt).toISOString()}>
+              <li key={info.id} className="card recent-card">
+                <span className="recent-card__name">{info.name}</span>{' '}
+                <time className="muted small" dateTime={new Date(info.savedAt).toISOString()}>
                   {new Date(info.savedAt).toLocaleString()}
                 </time>{' '}
-                <button
-                  type="button"
-                  aria-label={`Open ${info.name}`}
-                  disabled={scanning}
-                  onClick={() => void openSaved(info.id)}
-                >
-                  Open
-                </button>{' '}
-                <button
-                  type="button"
-                  aria-label={`Remove ${info.name}`}
-                  disabled={scanning}
-                  onClick={() => removeSaved(info.id)}
-                >
-                  Remove
-                </button>
+                <span className="recent-card__actions">
+                  <button
+                    type="button"
+                    className="btn btn--secondary"
+                    aria-label={`Open ${info.name}`}
+                    disabled={scanning}
+                    onClick={() => void openSaved(info.id)}
+                  >
+                    Open
+                  </button>{' '}
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-label={`Remove ${info.name}`}
+                    disabled={scanning}
+                    onClick={() => removeSaved(info.id)}
+                  >
+                    Remove
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
         </section>
       )}
-      {error && <p role="alert">{error}</p>}
-      {score && reusedNotice && <p>{REUSED_NOTICE}</p>}
-      {score && scanned && <p>{SCANNED_NOTICE}</p>}
+      {error && (
+        <p role="alert" className="alert">
+          {error}
+        </p>
+      )}
+      {score && reusedNotice && <p className="banner banner--warning">{REUSED_NOTICE}</p>}
+      {score && scanned && <p className="banner banner--warning">{SCANNED_NOTICE}</p>}
       {score && scanned && scannedFile && (
         <p>
-          <button type="button" onClick={() => downloadFile(scannedFile, scannedFile.name)}>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => downloadFile(scannedFile, scannedFile.name)}
+          >
             Download .mxl
           </button>
         </p>
       )}
       {score && (
         <>
-          <h2>{score.title}</h2>
-          <fieldset>
+          <h2 className="score-title">{score.title}</h2>
+          <fieldset className="part-grid">
             <legend>Parts</legend>
             {score.parts.map((part) => (
-              <label key={part.id}>
+              <label key={part.id} className="part-card">
                 <input
                   type="radio"
                   name={radioName}
@@ -332,7 +400,7 @@ export function ScorePicker({
             ))}
           </fieldset>
           {selectedPart && voices.length > 1 && (
-            <fieldset>
+            <fieldset className="voice-pills">
               <legend>Voices</legend>
               <label>
                 <input
@@ -359,12 +427,12 @@ export function ScorePicker({
             </fieldset>
           )}
           {selectedPart ? (
-            <p>
+            <p className="muted">
               Selected part: {selectedPart.name}
               {voice !== undefined && `, voice ${voice}`}
             </p>
           ) : (
-            <p>Pick your part</p>
+            <p className="muted">Pick your part</p>
           )}
         </>
       )}

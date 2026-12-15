@@ -11,24 +11,28 @@ export function MicrophonePanel({ mic }: MicrophonePanelProps) {
   const alert = microphoneAlert(status, errorMessage);
 
   return (
-    <section aria-label="Microphone">
-      <p>{HEADPHONES_NOTICE}</p>
-      {alert && <p role="alert">{alert}</p>}
+    <section aria-label="Microphone" className="mic">
+      <p className="mic__notice">{HEADPHONES_NOTICE}</p>
+      {alert && (
+        <p role="alert" className="alert mic__alert">
+          {alert}
+        </p>
+      )}
       {status === 'on' && (
         <>
-          <p>Microphone on</p>
-          <button type="button" onClick={disable}>
+          <p className="pill pill--on">Microphone on</p>
+          <button type="button" className="btn btn--secondary" onClick={disable}>
             Turn off microphone
           </button>
         </>
       )}
       {(status === 'idle' || status === 'ended') && (
-        <button type="button" onClick={enable}>
+        <button type="button" className="btn btn--primary" onClick={enable}>
           Turn on microphone
         </button>
       )}
       {status === 'requesting' && (
-        <button type="button" disabled>
+        <button type="button" className="btn btn--primary" disabled>
           Waiting for permission…
         </button>
       )}
@@ -36,7 +40,7 @@ export function MicrophonePanel({ mic }: MicrophonePanelProps) {
         status === 'no-device' ||
         status === 'busy' ||
         status === 'error') && (
-        <button type="button" onClick={enable}>
+        <button type="button" className="btn btn--primary" onClick={enable}>
           Try again
         </button>
       )}

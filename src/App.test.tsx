@@ -119,7 +119,7 @@ describe('App', () => {
       vi.stubGlobal('isSecureContext', true);
     };
 
-    it('shows the Pitch section below the mic panel only while the mic is on', async () => {
+    it('shows the Pitch section in the practice area only while the mic is on', async () => {
       stubMic();
       stubAnimationFrames();
       const ctx = new FakeAudioContext();
@@ -127,7 +127,8 @@ describe('App', () => {
       expect(screen.queryByRole('region', { name: 'Pitch' })).not.toBeInTheDocument();
       const pitch = await turnMicOn(ctx);
       const micPanel = screen.getByRole('region', { name: 'Microphone' });
-      expect(micPanel.nextElementSibling).toBe(pitch);
+      expect(screen.getByRole('banner')).toContainElement(micPanel);
+      expect(pitch.closest('.practice__main')).not.toBeNull();
       expect(pitch).toHaveTextContent('No pitch detected');
       fireEvent.click(screen.getByRole('button', { name: 'Turn off microphone' }));
       expect(screen.queryByRole('region', { name: 'Pitch' })).not.toBeInTheDocument();
@@ -231,10 +232,16 @@ describe('App', () => {
       return { ctx, frames, onRunResult, renderCount: () => renders };
     };
 
-    it('shows the Scoring section below the playback controls', async () => {
+    it('shows the Scoring section in the practice side column', async () => {
       await setup();
       const scoring = screen.getByRole('region', { name: 'Scoring' });
-      expect(screen.getByRole('region', { name: 'Playback' }).nextElementSibling).toBe(scoring);
+      const side = scoring.closest('.practice__side');
+      expect(side).not.toBeNull();
+      const progression = screen.getByRole('region', { name: 'Progression' });
+      expect(side).toContainElement(progression);
+      expect(
+        scoring.compareDocumentPosition(progression) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       expect(scoring).toHaveTextContent('Play with the microphone on to be scored.');
     });
 

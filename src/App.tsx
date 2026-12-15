@@ -111,53 +111,86 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
     if (time !== undefined) scoring.addReading(reading, time);
   };
 
+  const micOn = mic.status === 'on' && !!mic.stream;
+  const selectedPart = selection?.score.parts.find((p) => p.id === selection.partId);
+
   return (
-    <main>
-      <h1>Vocal Coach</h1>
-      <MicrophonePanel mic={mic} />
-      {mic.status === 'on' && mic.stream && (
-        <PitchPanel stream={mic.stream} audio={audio} onReading={handleReading} />
-      )}
-      <ScorePicker
-        onSelect={(score, partId, voice) => changeSelection({ score, partId, voice })}
-        onClear={() => changeSelection(undefined)}
-        omrUrl={import.meta.env.VITE_OMR_URL}
-      />
-      {selection && (
-        <>
-          <ProgressionPanel
-            enabled={progressive}
-            available={progressAvailable}
-            progress={progress}
-            onToggle={setProgressive}
-            onReset={() => setProgress(initialProgress())}
-          />
-          <PlaybackControls
-            score={selection.score}
-            partId={selection.partId}
-            voice={selection.voice}
-            audio={audio}
-            onRunStart={(player, fromQuarter, rate, toQuarter) =>
-              scoring.startRun({
-                player,
-                notes: selectedNotes(selection),
-                map: buildTempoMap(selection.score.tempos),
-                rate,
-                fromQuarter,
-                toQuarter,
-              })
-            }
-            onRunEnd={(completed) => scoring.endRun(completed)}
-            mixOverride={mixOverride}
-          />
-          <ScoringPanel
-            controller={scoring}
-            userOffsetMs={userOffsetMs}
-            onUserOffsetMsChange={setUserOffsetMs}
-          />
-        </>
-      )}
-    </main>
+    <>
+      <header className="app-header">
+        <div className="brand">
+          <span className="brand__mark" aria-hidden="true" />
+          <h1>Vocal Coach</h1>
+        </div>
+        {selection && selectedPart && (
+          <div className="app-header__selection">
+            <span className="app-header__title">{selection.score.title}</span>
+            <span className="chip">
+              {selectedPart.name}
+              {selection.voice !== undefined && `, voice ${selection.voice}`}
+            </span>
+          </div>
+        )}
+        <MicrophonePanel mic={mic} />
+      </header>
+      <main className="app-main">
+        <ScorePicker
+          onSelect={(score, partId, voice) => changeSelection({ score, partId, voice })}
+          onClear={() => changeSelection(undefined)}
+          omrUrl={import.meta.env.VITE_OMR_URL}
+        />
+        {(micOn || selection) && (
+          <div className="practice">
+            <div className="practice__main">
+              {micOn && mic.stream ? (
+                <PitchPanel stream={mic.stream} audio={audio} onReading={handleReading} />
+              ) : (
+                <div className="card placeholder">
+                  <p>Your pitch shows here while the mic listens.</p>
+                </div>
+              )}
+            </div>
+            <div className="practice__side">
+              {selection && (
+                <ScoringPanel
+                  controller={scoring}
+                  userOffsetMs={userOffsetMs}
+                  onUserOffsetMsChange={setUserOffsetMs}
+                />
+              )}
+              {selection && (
+                <ProgressionPanel
+                  enabled={progressive}
+                  available={progressAvailable}
+                  progress={progress}
+                  onToggle={setProgressive}
+                  onReset={() => setProgress(initialProgress())}
+                />
+              )}
+            </div>
+            {selection && (
+              <PlaybackControls
+                score={selection.score}
+                partId={selection.partId}
+                voice={selection.voice}
+                audio={audio}
+                onRunStart={(player, fromQuarter, rate, toQuarter) =>
+                  scoring.startRun({
+                    player,
+                    notes: selectedNotes(selection),
+                    map: buildTempoMap(selection.score.tempos),
+                    rate,
+                    fromQuarter,
+                    toQuarter,
+                  })
+                }
+                onRunEnd={(completed) => scoring.endRun(completed)}
+                mixOverride={mixOverride}
+              />
+            )}
+          </div>
+        )}
+      </main>
+    </>
   );
 }
 

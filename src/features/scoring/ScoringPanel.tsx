@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { RunResult } from '../../audio/scoring.ts';
+import { hitPercent } from '../../components/meters.ts';
 import type { ScoringController } from './scoringController.ts';
 
 export interface ScoringPanelProps {
@@ -39,32 +40,48 @@ export function ScoringPanel({
   };
 
   return (
-    <section aria-label="Scoring">
+    <section aria-label="Scoring" className="card scoring-card">
+      <h2 className="card__title">This run</h2>
       {snapshot.running ? (
         <>
-          <p>{`Hits: ${snapshot.hits} of ${snapshot.judged}`}</p>
+          <p className="scoring-card__hits">{`Hits: ${snapshot.hits} of ${snapshot.judged}`}</p>
+          <div className="progress-bar" aria-hidden="true">
+            <div
+              className="progress-bar__fill"
+              style={{ width: `${hitPercent(snapshot.hits, snapshot.judged)}%` }}
+            />
+          </div>
           {snapshot.live && (
-            <p data-live={snapshot.live}>{snapshot.live === 'on' ? 'On pitch' : 'Off pitch'}</p>
+            <p
+              data-live={snapshot.live}
+              className={snapshot.live === 'on' ? 'pill pill--on' : 'pill pill--off'}
+            >
+              {snapshot.live === 'on' ? 'On pitch' : 'Off pitch'}
+            </p>
           )}
-          {snapshot.last && <p>{`Last note: ${snapshot.last === 'hit' ? 'Hit' : 'Miss'}`}</p>}
         </>
       ) : (
-        !snapshot.summary && <p>Play with the microphone on to be scored.</p>
+        !snapshot.summary && <p className="muted">Play with the microphone on to be scored.</p>
       )}
-      <div aria-live="polite">
-        {!snapshot.running && snapshot.summary && <p>{summaryText(snapshot.summary)}</p>}
+      <div className="card__settings">
+        {snapshot.running && snapshot.last && (
+          <p>{`Last note: ${snapshot.last === 'hit' ? 'Hit' : 'Miss'}`}</p>
+        )}
+        <div aria-live="polite">
+          {!snapshot.running && snapshot.summary && <p>{summaryText(snapshot.summary)}</p>}
+        </div>
+        <label className="field">
+          Latency adjustment (ms){' '}
+          <input
+            type="number"
+            min={MIN_OFFSET_MS}
+            max={MAX_OFFSET_MS}
+            step={OFFSET_STEP_MS}
+            value={offset}
+            onChange={(e) => handleOffset(e.target.value)}
+          />
+        </label>
       </div>
-      <label>
-        Latency adjustment (ms){' '}
-        <input
-          type="number"
-          min={MIN_OFFSET_MS}
-          max={MAX_OFFSET_MS}
-          step={OFFSET_STEP_MS}
-          value={offset}
-          onChange={(e) => handleOffset(e.target.value)}
-        />
-      </label>
     </section>
   );
 }

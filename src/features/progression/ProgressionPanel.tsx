@@ -28,19 +28,35 @@ export function ProgressionPanel({
   const stage = PROGRESSION_STAGES[progress.stage] ?? PROGRESSION_STAGES[0];
   const muted = stage.minePercent === 0;
   return (
-    <section aria-label="Progression">
-      <label>
+    <section aria-label="Progression" className="card progression-card">
+      <h2 className="card__title">Progressive mode</h2>
+      <label className="switch">
         <input
           type="checkbox"
+          className="switch__input"
           checked={enabled && available}
           disabled={!available}
           onChange={(e) => onToggle(e.target.checked)}
         />{' '}
         Progressive accompaniment
       </label>
-      {!available && <p>Progressive accompaniment needs a score with other parts.</p>}
+      {!available && (
+        <p className="muted">Progressive accompaniment needs a score with other parts.</p>
+      )}
       {available && enabled && (
         <>
+          <div className="stage-bar" aria-hidden="true">
+            {PROGRESSION_STAGES.map((_, i) => (
+              <span
+                key={i}
+                className={
+                  i <= progress.stage
+                    ? 'stage-bar__segment stage-bar__segment--done'
+                    : 'stage-bar__segment'
+                }
+              />
+            ))}
+          </div>
           <p>
             {`Stage ${progress.stage + 1} of ${PROGRESSION_STAGES.length}: accompaniment ${stage.accompanimentPercent}%${muted ? ', your part muted' : ''}`}
           </p>
@@ -48,7 +64,7 @@ export function ProgressionPanel({
           {progress.lastRatio !== undefined && (
             <p>{`Last run: ${percent(progress.lastRatio)}% (need ${percent(ADVANCE_THRESHOLD)}%)`}</p>
           )}
-          <button type="button" onClick={onReset}>
+          <button type="button" className="btn btn--secondary" onClick={onReset}>
             Start over
           </button>
         </>

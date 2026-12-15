@@ -1,0 +1,27 @@
+/* Design tokens for the dark "studio" theme (VC-021). */
+:root {
+  color-scheme: dark;
+
+  --bg: #0f1220;
+  --surface: #171b2e;
+  --raised: #20263d;
+  --border: #262c47;
+  --border-strong: #3a4266;
+  --text: #e8eaf2;
+  --text-muted: #9aa3bf;
+  --accent: #f5b841;
+  --on-accent: #1a1405;
+  --accent-tint: #2a2210;
+  --pitch: #5cc8ff;
+  --pitch-tint: #13283a;
+  --pitch-text: #8fd6ff;
+  --miss: #e0663a;
+
+  --font-body: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: 'Space Grotesk', Inter, system-ui, sans-serif;
+
+  --radius: 12px;
+  --radius-small: 8px;
+  --gap: 16px;
+  --target: 44px;
+}

@@ -6,15 +6,16 @@ The last step of every backlog item. After the reviewer approves an item and `ac
 
 Rules the `planner` applies when estimating. Each names the evidence; the `retro` agent keeps the list current.
 
-1. **Planning runs:** estimate 40k, and 50k when the item threads through four or more existing modules or the planner must take decisions without the owner. Planner runs averaged 41k across 13 items (28-55k) and never came in under 28k, whatever the item's size (VC-007 to VC-020; VC-014 53k, VC-018 46k, VC-019 55k and VC-020 46k against 50k).
+1. **Planning runs:** estimate 40k, and 50k when the item threads through four or more existing modules or the planner must take decisions without the owner. Planner runs averaged 41k across 13 items (28-55k) and never came in under 28k, whatever the item's size (VC-007 to VC-020; VC-014 53k, VC-018 46k, VC-019 55k and VC-020 46k against 50k). Restyles and other items that change visible text or markup across most of the UI cost more: see rule 10 (VC-021 84k).
 2. **Browser-API work tested through a hand-written fake** (Web Audio, `getUserMedia`, `AudioWorklet`): add 25% to the implementer and test-writer estimates (VC-008 +24%, VC-009 +28%, VC-011 +24%). This also covers IndexedDB, `crypto.subtle` and download helpers: VC-020's two build roles came in at 131k against 135k with the uplift (+21% over the base). Judge the two roles together: the implementer may write smoke and e2e tests itself, which moves cost between them (VC-020 implementer -21%, test-writer +17%).
-3. **Integration with shared components** (`App`, `PlaybackControls`, the player or the scoring controller): add 40% to the implementer and test-writer, even for "one-parameter" changes. Items that crossed them ran +37% to +61% (VC-012, VC-013, VC-014, VC-017); self-contained items came within 11% (VC-010, VC-015, VC-020). `ScorePicker` on its own does not count as shared (VC-015, VC-020). This also applies when a parser or data-model change alters what existing fixtures produce, so that the shared components' tests must change even though their code doesn't: VC-019 ran implementer +43% and test-writer +31% with this rule left out. Use this instead of rule 2 when both apply.
+3. **Integration with shared components** (`App`, `PlaybackControls`, the player or the scoring controller): add 40% to the implementer and test-writer, even for "one-parameter" changes. Items that crossed them ran +37% to +61% (VC-012, VC-013, VC-014, VC-017); self-contained items came within 11% (VC-010, VC-015, VC-020). `ScorePicker` on its own does not count as shared (VC-015, VC-020). This also applies when a parser or data-model change alters what existing fixtures produce, so that the shared components' tests must change even though their code doesn't: VC-019 ran implementer +43% and test-writer +31% with this rule left out. It also holds for markup-only changes to shared components: VC-021's build roles came in at 193k against 180k with the uplift (+7%). Use this instead of rule 2 when both apply.
 4. **Budget a fix round, not generic slack,** for timing-sensitive playback and scoring code or rule-heavy logic (player timing, loop and scoring state machines, repeat and jump rules): 40k for an implementer fix plus a re-review. 3 of 12 items that logged every run needed one (VC-013 56k, VC-018 43k, VC-014 22k plus a longer review), and 10-20k slack never covered it. It is a budget, not a forecast: VC-019 needed none, and the unused 40k covered the build roles' overrun. Don't extend it to async cancel guards in one self-contained component: VC-020 budgeted 40k for stale-result bugs across hashing, store lookup and fetch, was approved first time, and the unused budget was its whole -20%.
 5. **Minimum per role:** planner 30k, implementer 45k, test-writer 40k, reviewer 30k, so about 150k for the smallest feature. Estimates of 15-20k for a role ran 50-100% over (VC-009, VC-017).
 6. **Scope added after the estimate:** re-estimate each affected role from the split, don't add a flat amount (VC-008). The same goes for a flaky test left by an earlier item: fixing it lands on the next item's test-writer, so add it to that item's estimate (VC-012).
 7. **CI or config-only items:** estimate ~65k for one workflow file plus a failure-path check, not 90k (VC-016).
 8. **Pure parsing or data-model work** is estimated well for the build roles when nothing else consumes the new output yet (VC-007 +6%, VC-018 implementer 58k against 55k). Add rule 4's fix round when the rules have many interacting edge cases (VC-018). When the change alters existing fixtures' output, apply rule 3 as well (VC-019).
 9. **Check spec thresholds and rules against the existing fixtures before estimating.** If a rule might catch a widely used fixture, settle it in the spec, or budget a stopped implementer run (~45k): VC-019's "at least 20%" rule split a stray voice in `two-parts.musicxml`, the implementer stopped at 49k, and the spec was amended before a second 44k run.
+10. **Styling and layout items** (restyles, new visual design across most components): planner 80k, not 50k, when it must turn a mockup into decisions without the owner and check every new visible string against the existing unit and e2e queries; reviewer 60k, not 45k, when the diff passes ~2,000 lines. Use rule 3 for the build roles, and expect the stylesheet to run well past a line estimate (VC-021: planner 84k, reviewer 60k for 2,600 added lines, `global.css` 996 lines against ~600 planned). One item so far; confirm or adjust on the next one.
 
 ## Accuracy
 
@@ -35,13 +36,29 @@ Rules the `planner` applies when estimating. Each names the evidence; the `retro
 | VC-018    |      160 |      244 |     +53% |
 | VC-019    |      260 |      263 |      +1% |
 | VC-020    |      265 |      213 |     -20% |
-| **Total** | **2620** | **3116** | **+19%** |
+| VC-021    |      275 |      337 |     +23% |
+| **Total** | **2895** | **3453** | **+19%** |
 
 By role, for the nine overnight items (VC-009 to VC-018), which logged every run: planner 180k estimated against 365k actual (+103%), implementer 510k against 635k (+25%), test-writer 415k against 575k (+39%), reviewer 285k against 330k (+16%), fix rounds 0 against 120k, slack 110k against 0.
 
 ## Entries
 
 Newest first. The nine entries from VC-009 to VC-018 were written in one pass after the overnight run, from each item's run log; those planners estimated before this file existed, so they applied no rules. The four older entries were written when this step was added, when only planner runs were logged per role.
+
+### VC-021: Restyle to the new visual design
+
+Estimate 275k, actual 337k (+23%).
+
+| Role        | Estimate | Actual | Notes                                                                     |
+| ----------- | -------: | -----: | ------------------------------------------------------------------------- |
+| planner     |       50 |     84 | mockup from the prompt; checked every new string against unit/e2e queries |
+| implementer |      110 |    120 | ~1,000-line stylesheet, 7 components, 6 `*.design.test.tsx` and an e2e    |
+| test-writer |       70 |     73 | 14 unit and 13 e2e tests: contrast, target size, reduced motion           |
+| reviewer    |       45 |     60 | approved first time; ~2,600 added lines across two commits                |
+
+**Why:** the build roles came in on estimate with rule 3's uplift (193k against 180k, +7%), even though the implementer again wrote much of the test suite itself. The gap is planning (+34k, the largest planner run so far, against a previous high of 55k) and review (+15k, against a previous high of 44k). The planner turned a mockup described in its prompt into design decisions without the owner and audited every new visible string and structural change against the existing unit and e2e queries across seven components. The reviewer then read a 2,112-line first commit (a 996-line `global.css`, against the ~600 lines the spec expected) plus 465 lines of tests. That review cost grows with the diff's size is an inference from the commits; the run log has no finer split. The spec was committed with the implementation and didn't change after the estimate.
+
+**Lesson:** a whole-app restyle needs a planner budget of about 80k and a reviewer budget of about 60k; rule 3 is right for its build roles (calibration rules 1, 3 and 10).
 
 ### VC-020: Save scanned scores so they don't need rescanning
 
