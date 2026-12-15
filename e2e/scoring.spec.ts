@@ -95,3 +95,20 @@ test('VC-018: repeats are played and scored in performed order', async ({ page }
     timeout: 10000,
   });
 });
+
+// VC-019: two "Voice" parts with two voices each split into Soprano (C5), Alto (A4, one quarter
+// rest, so 7 notes), Tenor (E3) and Bass (C3); 2 bars at 240 BPM.
+test('VC-019: SATB on two staves, "Alto" picked, a 440 Hz mic hits every Alto note', async ({
+  page,
+}) => {
+  const scoring = await runWithMicAt(
+    page,
+    440,
+    'e2e/fixtures/satb-two-staves.musicxml',
+    /^Alto: 7 notes, A4–A4$/,
+  );
+  await expect(page.getByRole('radio', { name: /^Soprano: 8 notes/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^Tenor: 8 notes/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /^Bass: 8 notes/ })).toBeVisible();
+  await expect(scoring).toContainText('Run complete: 7 of 7 notes hit (100%)', { timeout: 6000 });
+});

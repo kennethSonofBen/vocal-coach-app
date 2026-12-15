@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { strToU8, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.tsx';
+import satb from '../../../e2e/fixtures/satb-two-staves.musicxml?raw';
 import fixture from '../../score/fixtures/two-parts.musicxml?raw';
 import { FakeAudioContext } from '../../test/fakeAudioContext.ts';
 import { ScorePicker } from './ScorePicker.tsx';
@@ -464,5 +465,164 @@ describe('VC-018: repeats are expanded for onSelect', () => {
     const [selected] = onSelect.mock.calls[0];
     expect(selected.parts[0].notes).toHaveLength(8);
     expect(selected.measures.map((m: { number: string }) => m.number)).toEqual(['1', '1']);
+  });
+});
+
+describe('VC-019: two-voice staves are split into parts', () => {
+  /** A note with an explicit voice on staff 1 (the default). */
+  const sv = (step: string, octave: number, voice: string) =>
+    `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>${voice}</voice></note>`;
+  const backup = (d: number) => `<backup><duration>${d}</duration></backup>`;
+
+  it('lists the SATB fixture as Soprano, Alto, Tenor, Bass with counts and ranges', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    choose(satb, 'satb-two-staves.musicxml');
+    const parts = await screen.findByRole('group', { name: 'Parts' }, { timeout: 5000 });
+    expect(
+      within(parts)
+        .getAllByRole('radio')
+        .map((r) => r.closest('label')?.textContent),
+    ).toEqual([
+      'Soprano: 8 notes, C5–C5',
+      'Alto: 7 notes, A4–A4',
+      'Tenor: 8 notes, E3–E3',
+      'Bass: 8 notes, C3–C3',
+    ]);
+    // Four parts: nothing is auto-selected.
+    expect(screen.getByText('Pick your part')).toBeInTheDocument();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('picking Alto passes its split id and notes to onSelect, with no Voices group', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    choose(satb, 'satb-two-staves.musicxml');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Alto/ }, { timeout: 5000 }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    const [selected, partId, voice] = onSelect.mock.lastCall!;
+    expect(partId).toBe('P1~2');
+    expect(voice).toBeUndefined();
+    const alto = selected.parts.find((p: { id: string }) => p.id === partId);
+    expect(alto.name).toBe('Alto');
+    expect(alto.notes.map((x: { midi: number }) => x.midi)).toEqual(Array(7).fill(69));
+    expect(selected.parts.map((p: { id: string }) => p.id)).toEqual([
+      'P1~1',
+      'P1~2',
+      'P2~1',
+      'P2~2',
+    ]);
+    expect(screen.queryByRole('group', { name: 'Voices' })).not.toBeInTheDocument();
+    expect(screen.getByText('Selected part: Alto')).toBeInTheDocument();
+  });
+
+  it.each(['Soprano', 'Tenor', 'Bass'])('picking %s shows no Voices group', async (name) => {
+    render(<ScorePicker />);
+    choose(satb, 'satb-two-staves.musicxml');
+    fireEvent.click(
+      await screen.findByRole('radio', { name: new RegExp(`^${name}:`) }, { timeout: 5000 }),
+    );
+    expect(screen.queryByRole('group', { name: 'Voices' })).not.toBeInTheDocument();
+  });
+
+  it('the split happens before unrolling: a repeated SATB bar keeps the split ids', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    const fwd = '<barline location="left"><repeat direction="forward"/></barline>';
+    const bwd = '<barline location="right"><repeat direction="backward"/></barline>';
+    const bar = `${fwd}${sv('C', 5, '1')}${sv('C', 5, '1')}${backup(2)}${sv('A', 4, '2')}${sv('A', 4, '2')}${bwd}`;
+    choose(scoreXml('Rep', [['P1', 'Choir', bar]]), 'rep.musicxml');
+    // Labels show written counts.
+    fireEvent.click(
+      await screen.findByRole(
+        'radio',
+        { name: 'Choir (lower): 2 notes, A4–A4' },
+        { timeout: 5000 },
+      ),
+    );
+    expect(
+      screen.getByRole('radio', { name: 'Choir (upper): 2 notes, C5–C5' }),
+    ).toBeInTheDocument();
+    const [selected, partId] = onSelect.mock.lastCall!;
+    expect(partId).toBe('P1~2');
+    // onSelect gets the performed score: the repeat is played twice.
+    const lower = selected.parts.find((p: { id: string }) => p.id === 'P1~2');
+    expect(lower.notes).toHaveLength(4);
+  });
+
+  it('a one-part score with two splittable voices shows 2 parts and is not auto-selected', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    choose(
+      scoreXml('Duet', [['C', 'Choir', `${sv('C', 5, '1')}${backup(1)}${sv('A', 4, '2')}`]]),
+      'duet.musicxml',
+    );
+    const parts = await screen.findByRole('group', { name: 'Parts' }, { timeout: 5000 });
+    expect(
+      within(parts)
+        .getAllByRole('radio')
+        .map((r) => r.closest('label')?.textContent),
+    ).toEqual(['Choir (upper): 1 note, C5–C5', 'Choir (lower): 1 note, A4–A4']);
+    expect(
+      within(parts)
+        .getAllByRole('radio')
+        .some((r) => (r as HTMLInputElement).checked),
+    ).toBe(false);
+    expect(screen.getByText('Pick your part')).toBeInTheDocument();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('a one-part score with one voice is still auto-selected', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    choose(scoreXml('Solo', [['S', 'Voice', sv('E', 4, '1') + sv('F', 4, '1')]]), 'solo.xml');
+    expect(await screen.findByText('Selected part: Voice')).toBeInTheDocument();
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect.mock.lastCall?.[1]).toBe('S');
+  });
+
+  it('the Voices fieldset still appears for a three-voice part and works as before', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    choose(
+      scoreXml('Trio', [
+        [
+          'C',
+          'Choir',
+          `${sv('C', 5, '1')}${backup(1)}${sv('A', 4, '2')}${backup(1)}${sv('F', 4, '3')}`,
+        ],
+      ]),
+      'trio.musicxml',
+    );
+    // One part that doesn't split: auto-selected, with the voice picker.
+    const voices = await screen.findByRole('group', { name: 'Voices' }, { timeout: 5000 });
+    expect(screen.getAllByRole('radio', { name: /^Choir/ })).toHaveLength(1);
+    expect(
+      within(voices)
+        .getAllByRole('radio')
+        .map((r) => r.closest('label')?.textContent),
+    ).toEqual([
+      'All voices',
+      'Voice 1 (upper): 1 note, C5–C5',
+      'Voice 2: 1 note, A4–A4',
+      'Voice 3 (lower): 1 note, F4–F4',
+    ]);
+    fireEvent.click(within(voices).getByRole('radio', { name: /^Voice 3/ }));
+    expect(onSelect).toHaveBeenLastCalledWith(expect.anything(), 'C', '3');
+    expect(screen.getByText('Selected part: Choir, voice 3')).toBeInTheDocument();
+  });
+
+  it('the Voices fieldset still appears for an uneven part (stray second voice)', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    // 4 notes in voice 1, 1 in voice 2: exactly 20%, so the part stays whole.
+    const notes = `${sv('C', 5, '1').repeat(4)}${backup(4)}${sv('A', 4, '2')}`;
+    choose(scoreXml('Stray', [['C', 'Choir', notes]]), 'stray.musicxml');
+    const voices = await screen.findByRole('group', { name: 'Voices' }, { timeout: 5000 });
+    expect(screen.getByRole('radio', { name: 'Choir: 5 notes, A4–C5' })).toBeChecked();
+    fireEvent.click(within(voices).getByRole('radio', { name: /^Voice 2 \(lower\)/ }));
+    expect(onSelect).toHaveBeenLastCalledWith(expect.anything(), 'C', '2');
+    fireEvent.click(within(voices).getByRole('radio', { name: 'All voices' }));
+    expect(onSelect.mock.lastCall?.[2]).toBeUndefined();
   });
 });

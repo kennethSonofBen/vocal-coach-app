@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
@@ -9,6 +9,7 @@ import { sine } from './test/signals.ts';
 import fixture from './score/fixtures/two-parts.musicxml?raw';
 import fourA4 from '../e2e/fixtures/four-a4.musicxml?raw';
 import twoVoices from '../e2e/fixtures/two-voices.musicxml?raw';
+import satb from '../e2e/fixtures/satb-two-staves.musicxml?raw';
 
 /**
  * Turns the mic on and waits until pitch analysis runs. `findBy*` polls outside `act`, so the
@@ -745,5 +746,97 @@ describe('App', () => {
     expect(
       screen.getByText('Progressive accompaniment needs a score with other parts.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('VC-019: split parts in the App', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Mic on at 440 Hz with the fake mic and audio context; `xml` loaded as `name`. */
+  const setup = async (xml: string, name: string) => {
+    const stream = new FakeMediaStream();
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream.asMediaStream()) },
+    });
+    vi.stubGlobal('isSecureContext', true);
+    const frames = stubAnimationFrames();
+    const ctx = new FakeAudioContext();
+    const onRunResult = vi.fn();
+    render(
+      <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
+    );
+    await turnMicOn(ctx);
+    fireEvent.change(screen.getByLabelText('Open score'), {
+      target: { files: [new File([xml], name)] },
+    });
+    ctx.analysers[0].signal = sine(440, ctx.sampleRate);
+    /** Plays for `seconds` of audio time, then lets `graceMs` of timers run. */
+    const playFor = (seconds: number, graceMs: number) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      const until = ctx.currentTime + seconds;
+      while (ctx.currentTime < until) {
+        ctx.advance(1 / 60);
+        frames.runFrame();
+      }
+      act(() => vi.advanceTimersByTime(graceMs));
+    };
+    return { ctx, onRunResult, playFor };
+  };
+
+  it('SATB fixture: with "Alto" picked, a 440 Hz mic hits every Alto note', async () => {
+    const { onRunResult, playFor } = await setup(satb, 'satb-two-staves.musicxml');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Alto:/ }, { timeout: 5000 }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // 2 bars of 4/4 at 240 BPM: 2 s.
+    playFor(2.2, 3500); // the end check fires ~2.1 s after Play, then the grace period
+    expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ hits: 7, scorable: 7, completed: true }),
+    );
+  });
+
+  it('SATB fixture: with "Alto" picked, the mix has one slider each for Soprano, Tenor, Bass', async () => {
+    await setup(satb, 'satb-two-staves.musicxml');
+    fireEvent.click(await screen.findByRole('radio', { name: /^Alto:/ }, { timeout: 5000 }));
+    const mix = screen.getByRole('group', { name: 'Mix' });
+    const sliders = within(mix).getAllByRole('slider');
+    expect(sliders.map((s) => s.closest('label')?.textContent?.trim())).toEqual([
+      'My part',
+      'Soprano',
+      'Tenor',
+      'Bass',
+    ]);
+  });
+
+  it('VC-017 regression: changing the voice of a single non-splitting part in the grace period flushes the run and resets the stage', async () => {
+    // The two-voice "Choir" with voice 2 on staff 2 (piano style), so the part stays whole and
+    // the VC-017 voice picker is the way to choose a voice.
+    const twoStaves = twoVoices.replaceAll('<voice>2</voice>', '<voice>2</voice><staff>2</staff>');
+    const { onRunResult, playFor } = await setup(twoStaves, 'two-staves.musicxml');
+    // One part: auto-selected, with the Voices picker.
+    const voices = await screen.findByRole('group', { name: 'Voices' }, { timeout: 5000 });
+    expect(screen.getAllByRole('radio', { name: /^Choir/ })).toHaveLength(1);
+    fireEvent.click(within(voices).getByRole('radio', { name: /^Voice 2 \(lower\)/ }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const checkbox = screen.getByRole('checkbox', { name: 'Progressive accompaniment' });
+    fireEvent.click(checkbox);
+    const panel = () => screen.getByRole('region', { name: 'Progression' });
+    expect(panel()).toHaveTextContent('Stage 1 of 5');
+    // The run ends ~1.12 s after Play; stop timers before the grace period is over.
+    playFor(1.2, 1130);
+    expect(onRunResult).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: /^Voice 1 \(upper\)/ }));
+    expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ratio: 1, completed: true }),
+    );
+    expect(checkbox).toBeChecked();
+    expect(panel()).toHaveTextContent('Stage 1 of 5');
+    expect(screen.getByRole('slider', { name: 'Choir, voice 2' })).toHaveValue('0');
+    // No timer reports it a second time.
+    act(() => vi.advanceTimersByTime(5000));
+    expect(onRunResult).toHaveBeenCalledTimes(1);
   });
 });
