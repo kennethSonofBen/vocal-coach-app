@@ -219,3 +219,42 @@ describe('VC-013 AC ScoringPanel userOffsetMs prop', () => {
     expect(screen.getByRole('spinbutton', { name: 'Latency adjustment (ms)' })).toHaveValue(-150);
   });
 });
+
+describe('VC-025 ScoringPanel reserved slots', () => {
+  it('while running, the live slot is rendered with no [data-live] until a judgement sets live', () => {
+    const c = fakeController({ hits: 0, judged: 0, running: true });
+    render(<ScoringPanel controller={c} />);
+    const slot = region().querySelector('.scoring-card__live');
+    expect(slot).not.toBeNull();
+    expect(slot).toBeEmptyDOMElement();
+    expect(region().querySelector('[data-live]')).toBeNull();
+    c.set({ hits: 0, judged: 0, live: 'on', running: true });
+    expect(region().querySelector('.scoring-card__live')).toContainElement(
+      screen.getByText('On pitch'),
+    );
+    c.set({ hits: 1, judged: 1, last: 'hit', running: true });
+    expect(region().querySelector('.scoring-card__live')).toBeEmptyDOMElement();
+  });
+
+  it('the status block and the run line are rendered in idle, running and summary states', () => {
+    const c = fakeController({ hits: 0, judged: 0, running: false });
+    render(<ScoringPanel controller={c} />);
+    const slots = () => ({
+      status: region().querySelector('.scoring-card__status'),
+      runLine: region().querySelector('.card__settings > .scoring-card__run-line'),
+    });
+    expect(slots().status).toHaveTextContent('Play with the microphone on to be scored.');
+    expect(slots().runLine).not.toBeNull();
+    expect(slots().runLine).toHaveTextContent(/^$/);
+    c.set({ hits: 1, judged: 1, last: 'hit', running: true });
+    expect(slots().status).toHaveTextContent('Hits: 1 of 1');
+    expect(slots().runLine).toHaveTextContent('Last note: Hit');
+    c.set({ hits: 1, judged: 1, running: false, summary: result(1, 1, true) });
+    expect(slots().status).not.toBeNull();
+    expect(slots().status).toBeEmptyDOMElement();
+    expect(slots().runLine).toHaveTextContent('Run complete: 1 of 1 notes hit (100%)');
+    expect(slots().runLine!.querySelector('[aria-live="polite"]')).toHaveTextContent(
+      'Run complete: 1 of 1 notes hit (100%)',
+    );
+  });
+});

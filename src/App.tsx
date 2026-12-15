@@ -180,7 +180,11 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                 </PitchPanel>
               ) : (
                 <div className="card placeholder">
-                  <p>Your pitch shows here while the mic listens.</p>
+                  {/* As tall as the Pitch card's head, so the lane stays put when the mic turns
+                      on or off (VC-025). */}
+                  <p className="placeholder__message">
+                    Your pitch shows here while the mic listens.
+                  </p>
                   {lane}
                 </div>
               )}

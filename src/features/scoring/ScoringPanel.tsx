@@ -42,33 +42,41 @@ export function ScoringPanel({
   return (
     <section aria-label="Scoring" className="card scoring-card">
       <h2 className="card__title">This run</h2>
-      {snapshot.running ? (
-        <>
-          <p className="scoring-card__hits">{`Hits: ${snapshot.hits} of ${snapshot.judged}`}</p>
-          <div className="progress-bar" aria-hidden="true">
-            <div
-              className="progress-bar__fill"
-              style={{ width: `${hitPercent(snapshot.hits, snapshot.judged)}%` }}
-            />
-          </div>
-          {snapshot.live && (
-            <p
-              data-live={snapshot.live}
-              className={snapshot.live === 'on' ? 'pill pill--on' : 'pill pill--off'}
-            >
-              {snapshot.live === 'on' ? 'On pitch' : 'Off pitch'}
-            </p>
-          )}
-        </>
-      ) : (
-        !snapshot.summary && <p className="muted">Play with the microphone on to be scored.</p>
-      )}
-      <div className="card__settings">
-        {snapshot.running && snapshot.last && (
-          <p>{`Last note: ${snapshot.last === 'hit' ? 'Hit' : 'Miss'}`}</p>
+      {/* Reserved to the running layout, so idle, running and summary states keep one height
+          (VC-025). The live slot is always there while running; the pill inside comes and goes. */}
+      <div className="scoring-card__status">
+        {snapshot.running ? (
+          <>
+            <p className="scoring-card__hits">{`Hits: ${snapshot.hits} of ${snapshot.judged}`}</p>
+            <div className="progress-bar" aria-hidden="true">
+              <div
+                className="progress-bar__fill"
+                style={{ width: `${hitPercent(snapshot.hits, snapshot.judged)}%` }}
+              />
+            </div>
+            <div className="scoring-card__live">
+              {snapshot.live && (
+                <p
+                  data-live={snapshot.live}
+                  className={snapshot.live === 'on' ? 'pill pill--on' : 'pill pill--off'}
+                >
+                  {snapshot.live === 'on' ? 'On pitch' : 'Off pitch'}
+                </p>
+              )}
+            </div>
+          </>
+        ) : (
+          !snapshot.summary && <p className="muted">Play with the microphone on to be scored.</p>
         )}
-        <div aria-live="polite">
-          {!snapshot.running && snapshot.summary && <p>{summaryText(snapshot.summary)}</p>}
+      </div>
+      <div className="card__settings">
+        <div className="scoring-card__run-line">
+          {snapshot.running && snapshot.last && (
+            <p>{`Last note: ${snapshot.last === 'hit' ? 'Hit' : 'Miss'}`}</p>
+          )}
+          <div aria-live="polite">
+            {!snapshot.running && snapshot.summary && <p>{summaryText(snapshot.summary)}</p>}
+          </div>
         </div>
         <label className="field">
           Latency adjustment (ms){' '}
