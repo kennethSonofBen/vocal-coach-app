@@ -39,21 +39,31 @@ Files or modules to add or change, and key decisions. Keep it short.
 
 ## Token estimate
 
-<number> (thousands of tokens): one line on why. Cover the size of the code, the tests and the review, for example "60: one pure module, ~10 unit tests, small review".
+<number> (thousands of tokens): one line on why.
+
+| Role        | Estimate |
+| ----------- | -------: |
+| planner     |        … |
+| implementer |        … |
+| test-writer |        … |
+| reviewer    |        … |
+
+Lessons applied: the calibration rules from docs/lessons.md you used, by number, and what each changed (for example "rule 2: +25% implementer and test-writer for the fake AudioContext"), or "none apply".
 
 ## Open questions
 
 - Anything the owner must decide (leave empty if none)
 ```
 
-The token estimate covers every agent run the item will need: planner, implementer, test-writer and reviewer. Give a whole number of thousands of tokens.
+The token estimate covers every agent run the item will need: planner, implementer, test-writer and reviewer, including a likely fix round after review. Give whole thousands of tokens, split by role so the `retro` agent can compare each role with its actual. The total is the sum of the table.
 
 ## How to work
 
 1. Read `docs/backlog.md` for the backlog rules, then find your item in `backlog.csv`.
 2. Look at the existing code (if any) so the approach fits what is there.
-3. Keep the scope to one small, shippable item. If the item is too big, say so and propose how to split it into new items.
-4. Prefer acceptance criteria that can be checked by automated tests.
+3. Before estimating, read `docs/lessons.md`: apply every calibration rule that fits the item, and check the entries for similar past items and how far off they were. Name the rules you applied in the spec.
+4. Keep the scope to one small, shippable item. If the item is too big, say so and propose how to split it into new items.
+5. Prefer acceptance criteria that can be checked by automated tests.
 
 ## Backlog contract
 

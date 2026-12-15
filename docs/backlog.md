@@ -21,7 +21,7 @@ Keep every cell on one line. Details and acceptance criteria belong in the spec 
 ## Lifecycle
 
 ```
-idea → refined → ready → in-progress → review → done
+idea → refined → ready → in-progress → review → done (+ lessons learnt)
                       (any of these can go to blocked, and back)
 ```
 
@@ -32,17 +32,25 @@ idea → refined → ready → in-progress → review → done
 | `ready`       | Approved to be built                                                         | **Owner only**                 |
 | `in-progress` | Being built and tested                                                       | Main session, when work starts |
 | `review`      | Built and tested, waiting for review                                         | `implementer` / `test-writer`  |
-| `done`        | Reviewer approved, work committed, `actual_tokens` recorded                  | `reviewer`                     |
+| `done`        | Reviewer approved, work committed, `actual_tokens` and lessons recorded      | `reviewer`                     |
 | `blocked`     | Can't continue; reason in `notes`                                            | Anyone                         |
 
 ## Token estimates
 
 Both token columns hold whole thousands of tokens and cover every subagent run on the item: planner, implementer, test-writer and reviewer, re-runs included.
 
-- **Estimate:** the `planner` writes a `## Token estimate` section in the spec and recommends `est_tokens` in its closing `Backlog:` line. The main session copies it into the CSV.
-- **Actual:** the Agent tool reports `total_tokens` for each subagent run. The main session adds those up for the item. When the item goes to `done`, it writes the sum, rounded to thousands, to `actual_tokens`.
+- **Estimate:** the `planner` reads [`docs/lessons.md`](lessons.md) and applies its calibration rules, then writes a `## Token estimate` section in the spec, split by role, and recommends `est_tokens` in its closing `Backlog:` line. The main session copies it into the CSV.
+- **Actual:** the Agent tool reports `total_tokens` for each subagent run. The main session keeps a run log per item (role and tokens of every run, also written into commit messages) and adds it up. When the item goes to `done`, it writes the sum, rounded to thousands, to `actual_tokens`.
 
-Comparing the two columns on finished items shows how good the estimates are.
+## Lessons learnt
+
+The last step for every item, after `done`. The main session hands the `retro` agent the estimate, the actual and the run log. The `retro` agent:
+
+1. compares the estimate to the actual for each role,
+2. records why they differ as an entry in [`docs/lessons.md`](lessons.md), and
+3. updates the calibration rules there, which the `planner` applies to every new estimate.
+
+So each estimate that misses makes the next one better. `node scripts/check-backlog.mjs` fails if a `done` item has no entry (a `### <id>` heading) in `docs/lessons.md`. `/backlog retro <id>` runs the step for an item that skipped it.
 
 ## Rules
 
@@ -57,3 +65,4 @@ Comparing the two columns on finished items shows how good the estimates are.
 - `/backlog`: show the board grouped by status
 - `/backlog add <title>`: add a new `idea`
 - `/backlog refine <id>`: have the `planner` write a spec for an item
+- `/backlog retro <id>`: run the lessons-learnt step for a `done` item

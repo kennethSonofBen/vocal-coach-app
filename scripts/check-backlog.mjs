@@ -58,6 +58,13 @@ if (!existsSync(file)) {
   process.exit(1);
 }
 const root = dirname(file);
+// Every done item needs a lessons-learnt entry: a "### VC-008" heading in docs/lessons.md.
+const lessonsFile = resolve(root, 'docs/lessons.md');
+const lessonIds = new Set(
+  existsSync(lessonsFile)
+    ? [...readFileSync(lessonsFile, 'utf8').matchAll(/^###\s+(VC-\d{3,})\b/gm)].map((m) => m[1])
+    : [],
+);
 const lines = readFileSync(file, 'utf8').replace(/\r\n/g, '\n').split('\n');
 const errors = [];
 
@@ -114,6 +121,11 @@ lines.slice(1).forEach((line, i) => {
   }
   if (row.status === 'done' && !row.actual_tokens) {
     errors.push(`line ${n}: ${row.id} is done but has no actual_tokens`);
+  }
+  if (row.status === 'done' && !lessonIds.has(row.id)) {
+    errors.push(
+      `line ${n}: ${row.id} is done but docs/lessons.md has no "### ${row.id}" entry (run /backlog retro ${row.id})`,
+    );
   }
   if (row.status === 'blocked' && !row.notes) {
     errors.push(`line ${n}: ${row.id} is blocked but notes don't say why`);
