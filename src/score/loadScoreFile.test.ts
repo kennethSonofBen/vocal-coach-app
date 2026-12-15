@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ScoreParseError } from './errors.ts';
 import fixture from './fixtures/two-parts.musicxml?raw';
 import { loadScoreFile } from './loadScoreFile.ts';
+import { splitVoiceParts } from './splitVoices.ts';
 import { extractMusicXmlFromMxl } from './unzip.ts';
 
 const container = (path: string) =>
@@ -230,5 +231,41 @@ describe('AC load: title falls back to the file name without extension', () => {
 
   it('a score title is not replaced by the file name', async () => {
     expect((await loadScoreFile(file(fixture, 'other.musicxml'))).title).toBe('Two Parts');
+  });
+});
+
+describe('VC-031: a two-staff scan labelled "S. A." / "T. B." gives four SATB parts', () => {
+  const note = (step: string, octave: number, voice: number) =>
+    `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>${voice}</voice><type>quarter</type></note>`;
+  const measure = (n: number, upper: [string, number], lower: [string, number]) =>
+    `<measure number="${n}">${n === 1 ? '<attributes><divisions>1</divisions></attributes>' : ''}` +
+    note(...upper, 1).repeat(2) +
+    '<backup><duration>2</duration></backup>' +
+    note(...lower, 2).repeat(2) +
+    '</measure>';
+  const part = (id: string, upper: [string, number], lower: [string, number]) =>
+    `<part id="${id}">${[1, 2, 3].map((n) => measure(n, upper, lower)).join('')}</part>`;
+  const scan =
+    '<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><part-list>' +
+    '<score-part id="P1"><part-name>S. A.</part-name><part-abbreviation>S. A.</part-abbreviation></score-part>' +
+    '<score-part id="P2"><part-name>T. B.</part-name><part-abbreviation>T. B.</part-abbreviation></score-part>' +
+    '</part-list>' +
+    part('P1', ['C', 5], ['A', 4]) +
+    part('P2', ['E', 4], ['C', 3]) +
+    '</score-partwise>';
+
+  it('loadScoreFile + splitVoiceParts name the parts Soprano, Alto, Tenor, Bass', async () => {
+    const zip = zipSync({
+      'META-INF/container.xml': strToU8(container('input.xml')),
+      'input.xml': strToU8(scan),
+    });
+    const score = await loadScoreFile(file(zip, 'scan.mxl'));
+    expect(score.parts.map((p) => p.name)).toEqual(['S. A.', 'T. B.']);
+    expect(splitVoiceParts(score).parts.map((p) => p.name)).toEqual([
+      'Soprano',
+      'Alto',
+      'Tenor',
+      'Bass',
+    ]);
   });
 });

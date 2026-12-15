@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Synthetic Audiveris sheet#1.xml: two systems; system 1 has two staves labelled "S. A."
+     and "T. B.", each label written on two lines (one PartName sentence per line). -->
+<sheet number="1">
+  <page id="1" measure-count="4">
+    <system id="1" indented="true">
+      <stack/>
+      <part id="1" name="4580">
+        <staff id="1" left="382" right="3069"/>
+      </part>
+      <part id="2" name="4631">
+        <staff id="2" left="382" right="3069"/>
+      </part>
+      <sig>
+        <inters>
+          <sentence font="S-78" role="PartName" grade="0.715" staff="1" id="4578">
+            <bounds x="244" y="913" w="53" h="52"/>
+          </sentence>
+          <word value="S." shape="TEXT" staff="1" id="4579">
+            <bounds x="244" y="913" w="53" h="52"/>
+            <location x="244" y="965"/>
+          </word>
+          <sentence role="PartName" staff="1" id="4580">
+            <bounds x="236" y="992" w="68" h="51"/>
+          </sentence>
+          <word value="A." staff="1" id="4581">
+            <bounds x="236" y="992" w="68" h="51"/>
+          </word>
+          <sentence role="PartName" staff="2" id="4629">
+            <bounds x="246" y="1618" w="50" h="52"/>
+          </sentence>
+          <word value="T." staff="2" id="4630">
+            <bounds x="246" y="1618" w="50" h="52"/>
+          </word>
+          <sentence role="PartName" staff="2" id="4631">
+            <bounds x="240" y="1698" w="62" h="51"/>
+          </sentence>
+          <word value="B." staff="2" id="4632">
+            <bounds x="240" y="1698" w="62" h="51"/>
+          </word>
+          <sentence role="Lyrics" staff="1" id="4700">
+            <bounds x="500" y="1100" w="80" h="40"/>
+          </sentence>
+          <word value="Glo-" staff="1" id="4701">
+            <bounds x="500" y="1100" w="80" h="40"/>
+          </word>
+        </inters>
+        <relations>
+          <relation source="4578" target="4579"><containment/></relation>
+          <relation source="4580" target="4581"><containment/></relation>
+          <relation source="4629" target="4630"><containment/></relation>
+          <relation source="4631" target="4632"><containment/></relation>
+          <relation source="4700" target="4701"><containment/></relation>
+        </relations>
+      </sig>
+    </system>
+    <system id="2">
+      <stack/>
+      <part id="1">
+        <staff id="3" left="200" right="3069"/>
+      </part>
+      <part id="2">
+        <staff id="4" left="200" right="3069"/>
+      </part>
+      <sig>
+        <inters/>
+        <relations/>
+      </sig>
+    </system>
+  </page>
+</sheet>
