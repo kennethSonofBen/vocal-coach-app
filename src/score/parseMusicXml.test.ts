@@ -759,3 +759,188 @@ describe('purity', () => {
     expect(parseMusicXml(fixture)).toEqual(parseMusicXml(fixture));
   });
 });
+
+// ---------- VC-018: repeat and jump marks ----------
+
+describe('VC-018 repeat marks', () => {
+  const marksOf = (body: string) =>
+    parseMusicXml(onePart(measure('1', divisions(1) + note('C', 4, 4) + body))).measures[0].marks;
+  const barline = (inner: string) => `<barline>${inner}</barline>`;
+
+  it('leaves marks unset when a measure has none', () => {
+    const score = parseMusicXml(onePart(measure('1', divisions(1) + note('C', 4, 4))));
+    expect('marks' in score.measures[0]).toBe(false);
+  });
+
+  it('reads forward and backward repeats, times defaulting to 2', () => {
+    expect(marksOf(barline('<repeat direction="forward"/>'))).toEqual({ forwardRepeat: true });
+    expect(marksOf(barline('<repeat direction="backward" times="3"/>'))).toEqual({
+      backwardRepeat: { times: 3 },
+    });
+    expect(marksOf(barline('<repeat direction="backward"/>'))).toEqual({
+      backwardRepeat: { times: 2 },
+    });
+    expect(marksOf(barline('<repeat direction="backward" times="x"/>'))).toEqual({
+      backwardRepeat: { times: 2 },
+    });
+  });
+
+  it.each([
+    ['1, 2', [1, 2]],
+    ['1-3', [1, 2, 3]],
+    ['', [1]],
+    ['abc', [1]],
+  ])('reads ending number "%s"', (number, expected) => {
+    expect(marksOf(barline(`<ending number="${number}" type="start"/>`))).toEqual({
+      endingStart: expected,
+    });
+  });
+
+  it('reads ending stop and discontinue', () => {
+    expect(marksOf(barline('<ending number="1" type="stop"/>'))).toEqual({ endingStop: true });
+    expect(marksOf(barline('<ending number="2" type="discontinue"/>'))).toEqual({
+      endingStop: true,
+    });
+  });
+
+  it('reads <sound> jumps at measure level and inside <direction>, keeping tempo', () => {
+    const score = parseMusicXml(
+      onePart(
+        measure(
+          '1',
+          divisions(1) +
+            '<sound segno="s" coda="c" tempo="90"/>' +
+            '<direction><direction-type><words>x</words></direction-type><sound tocoda="c" dalsegno="s" dacapo="yes" fine="yes"/></direction>' +
+            note('C', 4, 4),
+        ),
+      ),
+    );
+    expect(score.measures[0].marks).toEqual({
+      segno: 's',
+      coda: 'c',
+      tocoda: 'c',
+      dalsegno: 's',
+      dacapo: true,
+      fine: true,
+    });
+    expect(score.tempos).toEqual([{ startQuarter: 0, bpm: 90 }]);
+  });
+
+  it('merges marks of a measure across parts', () => {
+    const score = parseMusicXml(
+      twoParts(
+        measure(
+          '1',
+          divisions(1) + note('C', 4, 4) + '<barline><repeat direction="forward"/></barline>',
+        ),
+        measure('1', divisions(1) + note('C', 4, 4) + '<sound dacapo="yes"/>'),
+      ),
+    );
+    expect(score.measures[0].marks).toEqual({ forwardRepeat: true, dacapo: true });
+  });
+});
+
+describe('VC-018 repeat marks: more cases (test-writer)', () => {
+  const marksOf = (body: string) =>
+    parseMusicXml(onePart(measure('1', divisions(1) + note('C', 4, 4) + body))).measures[0].marks;
+  const barline = (inner: string) => `<barline>${inner}</barline>`;
+
+  it('scores without marks have no marks on any measure (fixture)', () => {
+    expect(parseMusicXml(fixture).measures.every((m) => !('marks' in m))).toBe(true);
+  });
+
+  it('a barline with only a bar-style, or a <sound> with only tempo, sets no marks', () => {
+    const score = parseMusicXml(
+      onePart(
+        measure(
+          '1',
+          divisions(1) +
+            '<sound tempo="100"/>' +
+            note('C', 4, 4) +
+            '<barline><bar-style>light-heavy</bar-style></barline>',
+        ),
+      ),
+    );
+    expect('marks' in score.measures[0]).toBe(false);
+    expect(score.tempos).toEqual([{ startQuarter: 0, bpm: 100 }]);
+  });
+
+  it.each(['0', '-1', '2.5', ''])('times="%s" is invalid and gives 2', (times) => {
+    expect(marksOf(barline(`<repeat direction="backward" times="${times}"/>`))).toEqual({
+      backwardRepeat: { times: 2 },
+    });
+  });
+
+  it('a forward (left) and a backward (right) repeat on one measure are both read', () => {
+    expect(
+      marksOf(
+        '<barline location="left"><repeat direction="forward"/></barline>' +
+          '<barline location="right"><repeat direction="backward" times="4"/></barline>',
+      ),
+    ).toEqual({ forwardRepeat: true, backwardRepeat: { times: 4 } });
+  });
+
+  it('an ending start and stop on the same measure are both read', () => {
+    expect(
+      marksOf(
+        '<barline location="left"><ending number="1" type="start"/></barline>' +
+          '<barline location="right"><ending number="1" type="stop"/></barline>',
+      ),
+    ).toEqual({ endingStart: [1], endingStop: true });
+  });
+
+  it.each([
+    ['1,2', [1, 2]],
+    ['2', [2]],
+  ])('reads ending number "%s"', (number, expected) => {
+    expect(marksOf(barline(`<ending number="${number}" type="start"/>`))?.endingStart).toEqual(
+      expected,
+    );
+  });
+
+  it('a missing ending number gives [1]', () => {
+    expect(marksOf(barline('<ending type="start"/>'))).toEqual({ endingStart: [1] });
+  });
+
+  it('dacapo other than "yes" is ignored; any fine value counts', () => {
+    expect(marksOf('<sound dacapo="no"/>')).toBeUndefined();
+    expect(marksOf('<sound fine=""/>')).toEqual({ fine: true });
+    expect(marksOf('<sound fine="2"/>')).toEqual({ fine: true });
+  });
+
+  it('a <sound> after the notes (end of measure) is read', () => {
+    expect(
+      marksOf(
+        '<direction><direction-type><words>D.C.</words></direction-type><sound dacapo="yes"/></direction>',
+      ),
+    ).toEqual({ dacapo: true });
+  });
+
+  it('marks only in the second part still mark the measure; other measures stay unmarked', () => {
+    const score = parseMusicXml(
+      twoParts(
+        measure('1', divisions(1) + note('C', 4, 4)) + measure('2', note('C', 4, 4)),
+        measure('1', divisions(1) + note('C', 4, 4)) +
+          measure('2', note('C', 4, 4) + '<sound segno="s"/>'),
+      ),
+    );
+    expect('marks' in score.measures[0]).toBe(false);
+    expect(score.measures[1].marks).toEqual({ segno: 's' });
+  });
+
+  it('ending numbers from several parts are combined', () => {
+    const score = parseMusicXml(
+      twoParts(
+        measure(
+          '1',
+          divisions(1) + '<barline><ending number="1" type="start"/></barline>' + note('C', 4, 4),
+        ),
+        measure(
+          '1',
+          divisions(1) + '<barline><ending number="2" type="start"/></barline>' + note('C', 4, 4),
+        ),
+      ),
+    );
+    expect(score.measures[0].marks?.endingStart?.slice().sort()).toEqual([1, 2]);
+  });
+});

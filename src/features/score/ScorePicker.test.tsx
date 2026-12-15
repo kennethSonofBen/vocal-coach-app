@@ -444,3 +444,19 @@ describe('VC-017 AC picker: extra cases', () => {
     expect(screen.getByText('Selected part: Choir')).toBeInTheDocument();
   });
 });
+
+describe('VC-018: repeats are expanded for onSelect', () => {
+  it('passes the performed score, but labels show written counts', async () => {
+    const onSelect = vi.fn();
+    render(<ScorePicker onSelect={onSelect} />);
+    const bar = `<barline location="left"><repeat direction="forward"/></barline>${n('A', 4).repeat(4)}<barline location="right"><repeat direction="backward"/></barline>`;
+    choose(scoreXml('Rep', [['P1', 'Solo', bar]]), 'rep.musicxml');
+    expect(
+      await screen.findByRole('radio', { name: 'Solo: 4 notes, A4–A4' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(onSelect).toHaveBeenCalled(), { timeout: 5000 });
+    const [selected] = onSelect.mock.calls[0];
+    expect(selected.parts[0].notes).toHaveLength(8);
+    expect(selected.measures.map((m: { number: string }) => m.number)).toEqual(['1', '1']);
+  });
+});

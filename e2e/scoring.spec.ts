@@ -84,3 +84,13 @@ test('VC-017: with voice 1 (C5) picked, a 440 Hz mic hits none', async ({ page }
   );
   await expect(scoring).toContainText('Run complete: 0 of 4 notes hit (0%)', { timeout: 5000 });
 });
+
+// VC-018: bars 1–2 (four A4 each) end with a backward repeat, so 16 notes are performed.
+test('VC-018: repeats are played and scored in performed order', async ({ page }) => {
+  const scoring = await runWithMicAt(page, 440, 'e2e/fixtures/repeat-a4.musicxml');
+  await expect(page.getByText('Bar 2', { exact: true })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText('Bar 1', { exact: true })).toBeVisible({ timeout: 5000 });
+  await expect(scoring).toContainText('Run complete: 16 of 16 notes hit (100%)', {
+    timeout: 10000,
+  });
+});

@@ -45,6 +45,28 @@ export interface Measure {
   startQuarter: number;
   durationQuarter: number;
   timeSignature?: TimeSignature;
+  /** Repeat and jump marks of a written measure; set only when there is at least one. */
+  marks?: RepeatMarks;
+  /** In a performed (unrolled) score: index of the written measure this one copies. */
+  writtenIndex?: number;
+  /** In a performed score: 1-based count of how often the written measure has been played. */
+  pass?: number;
+}
+
+/** Repeat signs, voltas and `<sound>` jumps of one measure. */
+export interface RepeatMarks {
+  forwardRepeat?: boolean;
+  backwardRepeat?: { times: number };
+  /** Ending numbers of a volta that starts in this measure. */
+  endingStart?: number[];
+  /** A volta ends in this measure. */
+  endingStop?: boolean;
+  segno?: string;
+  coda?: string;
+  tocoda?: string;
+  dalsegno?: string;
+  dacapo?: boolean;
+  fine?: boolean;
 }
 
 export interface TempoMark {

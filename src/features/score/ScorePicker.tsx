@@ -3,6 +3,7 @@ import { ScoreParseError } from '../../score/errors.ts';
 import { loadScoreFile } from '../../score/loadScoreFile.ts';
 import { partLabel } from '../../score/partLabel.ts';
 import type { Score } from '../../score/types.ts';
+import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
 
 export interface ScorePickerProps {
@@ -19,7 +20,10 @@ function errorMessage(error: unknown): string {
 
 /** Opens a MusicXML score and lets the user pick the part they will sing. */
 export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
+  /** The written score, used for the labels. */
   const [score, setScore] = useState<Score>();
+  /** The score in performed order (repeats expanded), passed to `onSelect`. */
+  const [performed, setPerformed] = useState<Score>();
   const [partId, setPartId] = useState<string>();
   const [voice, setVoice] = useState<string>();
   const [error, setError] = useState<string>();
@@ -47,13 +51,15 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
     try {
       const loaded = await loadScoreFile(file);
       if (load !== loadCount.current) return;
+      const unrolled = unrollScore(loaded);
       setScore(loaded);
+      setPerformed(unrolled);
       onClear?.();
       setError(undefined);
       setPartId(undefined);
       setVoice(undefined);
       const withNotes = loaded.parts.filter((p) => p.notes.length > 0);
-      if (withNotes.length === 1) select(loaded, withNotes[0].id);
+      if (withNotes.length === 1) select(unrolled, withNotes[0].id);
     } catch (e) {
       if (load !== loadCount.current) return;
       setError(errorMessage(e));
@@ -83,7 +89,7 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
                   value={part.id}
                   checked={part.id === partId}
                   disabled={part.notes.length === 0}
-                  onChange={() => select(score, part.id)}
+                  onChange={() => select(performed ?? score, part.id)}
                 />
                 {partLabel(part)}
               </label>
@@ -98,7 +104,7 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
                   name={voiceRadioName}
                   value=""
                   checked={voice === undefined}
-                  onChange={() => selectVoice(score, selectedPart.id, undefined)}
+                  onChange={() => selectVoice(performed ?? score, selectedPart.id, undefined)}
                 />
                 All voices
               </label>
@@ -109,7 +115,7 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
                     name={voiceRadioName}
                     value={info.voice}
                     checked={voice === info.voice}
-                    onChange={() => selectVoice(score, selectedPart.id, info.voice)}
+                    onChange={() => selectVoice(performed ?? score, selectedPart.id, info.voice)}
                   />
                   {voiceLabel(info)}
                 </label>
