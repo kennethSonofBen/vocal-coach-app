@@ -29,5 +29,8 @@ export default defineConfig({
     command: `npm run dev -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
+    // Scanning is enabled against a host that never resolves; e2e/scan.spec.ts answers its
+    // requests with page.route, so no network is used.
+    env: { VITE_OMR_URL: 'http://omr.invalid' },
   },
 });

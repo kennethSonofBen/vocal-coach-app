@@ -8,7 +8,7 @@ VC-011,Score singing against expected notes,done,P1,,docs/specs/VC-011.md,200,24
 VC-012,Mix in other parts,done,P2,,docs/specs/VC-012.md,170,273,"Play all parts together with per-part volume"
 VC-013,Progressive accompaniment,done,P2,,docs/specs/VC-013.md,200,299,"Raise other parts' volume as user passes threshold (e.g. 80% notes hit per run); stages 0/25/50/100%; maybe fade own part last"
 VC-014,Loop a bar range,done,P2,,docs/specs/VC-014.md,190,261,"Practise a chosen passage, e.g. bars 17-24, on repeat"
-VC-015,Scan sheet music (OMR),in-progress,P3,implementer,docs/specs/VC-015.md,170,,"Research: photo/PDF to MusicXML via OMR service or backend; until then users can convert with external apps"
+VC-015,Scan sheet music (OMR),review,P3,reviewer,docs/specs/VC-015.md,170,,"Research: photo/PDF to MusicXML via OMR service or backend; until then users can convert with external apps"
 VC-016,Run CI pipeline in GitHub Actions,done,P1,,docs/specs/VC-016.md,90,64,"Top priority: GitHub Actions workflow on push/PR running npm ci, npm run check and Playwright e2e"
 VC-017,Pick a voice within a part,done,P2,,docs/specs/VC-017.md,110,166,"Choral scores put e.g. Soprano and Alto on one staff as voices 1 and 2; let the user pick one voice. Follow-up to VC-007, after VC-008"
 VC-018,Expand repeats in playback and scoring,done,P2,,docs/specs/VC-018.md,160,244,"Expand repeat signs, voltas and D.C./D.S./coda so notes play in performed order; VC-007 keeps written order"

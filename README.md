@@ -11,6 +11,10 @@ A browser app for practising your part in a piece of choral or ensemble music. Y
 
 For now, playback follows the written order (repeats are not expanded), and when two voices share a staff both are played.
 
+## Scanning sheet music
+
+"Scan sheet music" turns a PDF, scan or photo of printed music into a score, using an optional self-hosted OMR service ([Audiveris](https://github.com/Audiveris/audiveris), free and open source) in [`omr-service/`](omr-service/README.md). Run the service and start the app with `VITE_OMR_URL` set to its address. Without it, convert the file to `.mxl` with Audiveris or MuseScore and open it with "Open score". Recognition is not perfect, so check a scanned score against the original.
+
 ## Planned
 
 The full list, with status and priority, is in [`backlog.csv`](backlog.csv). The main items are:
@@ -21,7 +25,6 @@ The full list, with status and priority, is in [`backlog.csv`](backlog.csv). The
 - Mix in the other parts, raising their volume as you improve
 - Loop a range of bars
 - Pick one voice within a shared staff, and play repeats in performed order
-- Later: scan printed sheet music (OMR)
 
 ## Getting started
 

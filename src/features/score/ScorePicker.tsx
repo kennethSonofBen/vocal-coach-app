@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type ChangeEvent } from 'react';
 import { ScoreParseError } from '../../score/errors.ts';
 import { loadScoreFile } from '../../score/loadScoreFile.ts';
+import { OmrError, scanSheetMusic } from '../../score/omrClient.ts';
 import { partLabel } from '../../score/partLabel.ts';
 import type { Score } from '../../score/types.ts';
 import { unrollScore } from '../../score/unroll.ts';
@@ -12,14 +13,29 @@ export interface ScorePickerProps {
   onSelect?: (score: Score, partId: string, voice?: string) => void;
   /** Called when a new valid file is loaded, before any automatic selection. */
   onClear?: () => void;
+  /** Base URL of the OMR service used by "Scan sheet music". Without it, scanning is disabled. */
+  omrUrl?: string;
 }
+
+const FALLBACK_HINT =
+  'Convert your PDF or photo to .mxl with Audiveris or MuseScore and open it above.';
+const NO_SERVICE_NOTE = `Scanning needs an OMR service (see omr-service/README.md). Meanwhile, convert your PDF or photo to .mxl with Audiveris or MuseScore and open it above.`;
+const SCANNED_NOTICE =
+  'Scanned score: notes, rhythms and lyrics may be wrong. Check them against the original.';
 
 function errorMessage(error: unknown): string {
   return error instanceof ScoreParseError ? error.message : 'This file could not be opened.';
 }
 
+function scanErrorMessage(error: unknown): string {
+  return error instanceof OmrError ? error.message : 'This file could not be scanned.';
+}
+
+const isAbort = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
+
 /** Opens a MusicXML score and lets the user pick the part they will sing. */
-export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
+export function ScorePicker({ onSelect, onClear, omrUrl }: ScorePickerProps) {
   /** The written score, used for the labels. */
   const [score, setScore] = useState<Score>();
   /** The score in performed order (repeats expanded), passed to `onSelect`. */
@@ -27,7 +43,12 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
   const [partId, setPartId] = useState<string>();
   const [voice, setVoice] = useState<string>();
   const [error, setError] = useState<string>();
+  /** True while a scan request is running. */
+  const [scanning, setScanning] = useState(false);
+  /** True when the loaded score came from a scan. */
+  const [scanned, setScanned] = useState(false);
   const loadCount = useRef(0);
+  const scanAbort = useRef<AbortController>(undefined);
   const radioName = useId();
   const voiceRadioName = useId();
 
@@ -44,16 +65,19 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
     else onSelect?.(loaded, id, picked);
   };
 
-  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const load = ++loadCount.current;
+  /** Loads a score file; `load` is the loadCount value of the request that produced it. */
+  const loadFile = async (
+    file: File,
+    load: number,
+    { scanned: fromScan }: { scanned: boolean },
+  ) => {
     try {
       const loaded = await loadScoreFile(file);
       if (load !== loadCount.current) return;
       const unrolled = unrollScore(loaded);
       setScore(loaded);
       setPerformed(unrolled);
+      setScanned(fromScan);
       onClear?.();
       setError(undefined);
       setPartId(undefined);
@@ -62,8 +86,43 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
       if (withNotes.length === 1) select(unrolled, withNotes[0].id);
     } catch (e) {
       if (load !== loadCount.current) return;
-      setError(errorMessage(e));
+      setError(fromScan ? `${errorMessage(e)} ${FALLBACK_HINT}` : errorMessage(e));
     }
+  };
+
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    await loadFile(file, ++loadCount.current, { scanned: false });
+  };
+
+  const handleScan = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file || !omrUrl) return;
+    const load = ++loadCount.current;
+    const controller = new AbortController();
+    scanAbort.current = controller;
+    setScanning(true);
+    let result: File;
+    try {
+      result = await scanSheetMusic(file, omrUrl, controller.signal);
+    } catch (e) {
+      if (load !== loadCount.current || isAbort(e)) return;
+      setScanning(false);
+      setError(`${scanErrorMessage(e)} ${FALLBACK_HINT}`);
+      return;
+    }
+    if (load !== loadCount.current) return;
+    setScanning(false);
+    await loadFile(result, load, { scanned: true });
+  };
+
+  const cancelScan = () => {
+    // Bumping the count makes the cancelled request's result (or error) be ignored.
+    loadCount.current++;
+    scanAbort.current?.abort();
+    scanAbort.current = undefined;
+    setScanning(false);
   };
 
   const selectedPart = score?.parts.find((p) => p.id === partId);
@@ -73,9 +132,33 @@ export function ScorePicker({ onSelect, onClear }: ScorePickerProps) {
     <section>
       <label>
         Open score{' '}
-        <input type="file" accept=".musicxml,.xml,.mxl" onChange={(e) => void handleFile(e)} />
+        <input
+          type="file"
+          accept=".musicxml,.xml,.mxl"
+          disabled={scanning}
+          onChange={(e) => void handleFile(e)}
+        />
+      </label>{' '}
+      <label>
+        Scan sheet music{' '}
+        <input
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg"
+          disabled={!omrUrl || scanning}
+          onChange={(e) => void handleScan(e)}
+        />
       </label>
+      {!omrUrl && <p>{NO_SERVICE_NOTE}</p>}
+      {scanning && (
+        <p>
+          <span role="status">Scanning… this can take a minute.</span>{' '}
+          <button type="button" onClick={cancelScan}>
+            Cancel
+          </button>
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
+      {score && scanned && <p>{SCANNED_NOTICE}</p>}
       {score && (
         <>
           <h2>{score.title}</h2>

@@ -121,6 +121,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
       <ScorePicker
         onSelect={(score, partId, voice) => changeSelection({ score, partId, voice })}
         onClear={() => changeSelection(undefined)}
+        omrUrl={import.meta.env.VITE_OMR_URL}
       />
       {selection && (
         <>
