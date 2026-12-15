@@ -9,11 +9,11 @@ Recognition is not perfect: it works best on clean printed scores and PDFs, and 
 ```sh
 cd omr-service
 docker build -t vocal-coach-omr .
-docker run --rm -p 4319:4319 vocal-coach-omr
+docker run --rm -p 127.0.0.1:4319:4319 vocal-coach-omr
 curl http://localhost:4319/health   # {"ok":true}
 ```
 
-The image installs a pinned Audiveris release (`AUDIVERIS_VERSION` build argument). The version (5.3.1), the `.deb` asset name and the install path `/opt/audiveris/bin/Audiveris` were written without being able to check the releases page, so treat them as unverified until the image has been built once. It is not built in CI; if the download fails, check the `.deb` asset name on the [releases page](https://github.com/Audiveris/audiveris/releases) and pass `--build-arg AUDIVERIS_DEB=<name>`.
+The image installs a pinned Audiveris release (`AUDIVERIS_VERSION` build argument). Audiveris 5.11.0 (`Audiveris-5.11.0-ubuntu24.04-x86_64.deb`, installed to `/opt/audiveris/bin/Audiveris`, with its own Java) was installed and tested on Ubuntu with `node server.mjs`; the Docker image itself has still not been built. It is not built in CI; if the download fails, check the `.deb` asset name on the [releases page](https://github.com/Audiveris/audiveris/releases) and pass `--build-arg AUDIVERIS_DEB=<name>`.
 
 ## Run locally
 
@@ -28,6 +28,7 @@ node omr-service/server.mjs
 | Variable           | Default                                       | Meaning                                                   |
 | ------------------ | --------------------------------------------- | --------------------------------------------------------- |
 | `PORT`             | `4319`                                        | Port to listen on                                         |
+| `OMR_HOST`         | `127.0.0.1`                                   | Address to listen on (`0.0.0.0` in the Docker image)      |
 | `OMR_COMMAND`      | `audiveris -batch -export -output {out} {in}` | Converter command, split on spaces (no shell)             |
 | `OMR_MAX_MB`       | `20`                                          | Largest upload, in MB (413 above it)                      |
 | `OMR_TIMEOUT_SEC`  | `180`                                         | The converter is killed after this many seconds (504)     |
@@ -37,7 +38,7 @@ node omr-service/server.mjs
 
 ## Security
 
-The service has no authentication and `node server.mjs` listens on every network interface, so other machines on your network can reach it. With the default `OMR_ALLOW_ORIGIN=*`, any website you visit can also send it files to convert (it stores nothing, but it can use your CPU). Set `OMR_ALLOW_ORIGIN` to the app's origin, and run it only on a machine or network you trust.
+The service has no authentication. `node server.mjs` listens on `127.0.0.1` only, so other machines can't reach it unless you set `OMR_HOST=0.0.0.0` (the Docker image does, so publish its port only to `127.0.0.1`, e.g. `-p 127.0.0.1:4319:4319`). With the default `OMR_ALLOW_ORIGIN=*`, any website you visit can also send it files to convert (it stores nothing, but it can use your CPU). Set `OMR_ALLOW_ORIGIN` to the app's origin, and run it only on a machine or network you trust.
 
 ## API
 

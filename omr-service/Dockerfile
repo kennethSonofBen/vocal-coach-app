@@ -2,10 +2,10 @@
 # Audiveris source and releases: https://github.com/Audiveris/audiveris/releases
 # Best-effort: this image is not built in CI. Check the asset name on the release page when
 # changing AUDIVERIS_VERSION.
-FROM ubuntu:22.04
+FROM ubuntu:24.04
 
-ARG AUDIVERIS_VERSION=5.3.1
-ARG AUDIVERIS_DEB=Audiveris-${AUDIVERIS_VERSION}-ubuntu22.04-x86_64.deb
+ARG AUDIVERIS_VERSION=5.11.0
+ARG AUDIVERIS_DEB=Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
@@ -25,6 +25,7 @@ WORKDIR /app
 COPY server.mjs ./
 
 ENV PORT=4319 \
+  OMR_HOST=0.0.0.0 \
   OMR_COMMAND="/opt/audiveris/bin/Audiveris -batch -export -output {out} {in}" \
   JAVA_TOOL_OPTIONS="-Djava.awt.headless=true"
 EXPOSE 4319

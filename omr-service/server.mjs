@@ -221,8 +221,10 @@ function main() {
     timeoutMs: Number(env.OMR_TIMEOUT_SEC ?? 180) * 1000,
     allowOrigin: env.OMR_ALLOW_ORIGIN ?? '*',
   });
-  server.listen(port, () => {
-    console.log(`OMR service listening on port ${port}`);
+  // Local only by default; the Docker image sets OMR_HOST=0.0.0.0 so -p port mapping works.
+  const host = env.OMR_HOST ?? '127.0.0.1';
+  server.listen(port, host, () => {
+    console.log(`OMR service listening on ${host}:${port}`);
   });
 }
 
