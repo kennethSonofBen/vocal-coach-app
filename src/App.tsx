@@ -3,6 +3,7 @@ import { createAudioContextHolder } from './audio/audioContext.ts';
 import { mixTracks } from './audio/mixPlayer.ts';
 import type { RunResult } from './audio/scoring.ts';
 import { buildTempoMap } from './audio/tempoMap.ts';
+import { LatencyCalibration } from './features/calibration/LatencyCalibration.tsx';
 import { PitchLane } from './features/lane/PitchLane.tsx';
 import { Lyrics } from './features/lyrics/Lyrics.tsx';
 import { MicrophonePanel } from './features/microphone/MicrophonePanel.tsx';
@@ -17,6 +18,7 @@ import {
 } from './features/progression/progression.ts';
 import { ProgressionPanel } from './features/progression/ProgressionPanel.tsx';
 import { ScorePicker } from './features/score/ScorePicker.tsx';
+import { loadLatencyOffset, saveLatencyOffset } from './features/scoring/latencyStorage.ts';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
 import { lyricLines, lyricSyllables } from './score/lyrics.ts';
@@ -52,8 +54,13 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   const [audio] = useState(() => createAudioContextHolder(createAudioContext));
   useEffect(() => () => audio.close(), [audio]);
 
-  // The latency adjustment lives here, so it survives ScoringPanel remounts (VC-013).
-  const [userOffsetMs, setUserOffsetMs] = useState(0);
+  // The latency adjustment lives here, so it survives ScoringPanel remounts (VC-013), and is
+  // saved in the browser, so it holds across sessions (VC-024).
+  const [userOffsetMs, setUserOffsetMs] = useState(loadLatencyOffset);
+  const changeOffset = (ms: number) => {
+    setUserOffsetMs(ms);
+    saveLatencyOffset(ms);
+  };
   const [progressive, setProgressive] = useState(false);
   const [progress, setProgress] = useState(initialProgress);
 
@@ -194,8 +201,15 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                 <ScoringPanel
                   controller={scoring}
                   userOffsetMs={userOffsetMs}
-                  onUserOffsetMsChange={setUserOffsetMs}
-                />
+                  onUserOffsetMsChange={changeOffset}
+                >
+                  <LatencyCalibration
+                    audio={audio}
+                    stream={micOn ? mic.stream : undefined}
+                    controller={scoring}
+                    onMeasured={changeOffset}
+                  />
+                </ScoringPanel>
               )}
               {selection && (
                 <ProgressionPanel

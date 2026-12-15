@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { RunResult } from '../../audio/scoring.ts';
 import { hitPercent } from '../../components/meters.ts';
 import type { ScoringController } from './scoringController.ts';
@@ -9,6 +9,8 @@ export interface ScoringPanelProps {
   userOffsetMs?: number;
   /** Called with the latency adjustment in ms whenever the input changes. */
   onUserOffsetMsChange?: (ms: number) => void;
+  /** Extra settings (VC-024: latency calibration), the last item of the settings row. */
+  children?: ReactNode;
 }
 
 const MIN_OFFSET_MS = -200;
@@ -27,10 +29,18 @@ export function ScoringPanel({
   controller,
   userOffsetMs = 0,
   onUserOffsetMsChange,
+  children,
 }: ScoringPanelProps) {
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   // Local text, so partial input such as "-" can be typed.
   const [offset, setOffset] = useState(() => String(userOffsetMs));
+  // A new value from outside (a measurement, or the clamped value) replaces the text, unless the
+  // text already means that number; partial input is kept while the prop stays the same.
+  const [shownProp, setShownProp] = useState(userOffsetMs);
+  if (shownProp !== userOffsetMs) {
+    setShownProp(userOffsetMs);
+    if (offset.trim() === '' || Number(offset) !== userOffsetMs) setOffset(String(userOffsetMs));
+  }
 
   const handleOffset = (value: string) => {
     setOffset(value);
@@ -89,6 +99,7 @@ export function ScoringPanel({
             onChange={(e) => handleOffset(e.target.value)}
           />
         </label>
+        {children}
       </div>
     </section>
   );

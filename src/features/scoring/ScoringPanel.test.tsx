@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
 import type { Note } from '../../score/types.ts';
@@ -256,5 +257,52 @@ describe('VC-025 ScoringPanel reserved slots', () => {
     expect(slots().runLine!.querySelector('[aria-live="polite"]')).toHaveTextContent(
       'Run complete: 1 of 1 notes hit (100%)',
     );
+  });
+});
+
+describe('VC-024 ScoringPanel prop sync and children', () => {
+  const input = () => screen.getByRole('spinbutton', { name: 'Latency adjustment (ms)' });
+
+  it('a changed userOffsetMs prop (0 → 120) is shown in the input', () => {
+    const c = fakeController({ hits: 0, judged: 0, running: false });
+    const { rerender } = render(<ScoringPanel controller={c} userOffsetMs={0} />);
+    expect(input()).toHaveValue(0);
+    rerender(<ScoringPanel controller={c} userOffsetMs={120} />);
+    expect(input()).toHaveValue(120);
+  });
+
+  it('partial input ("-", empty) is kept while the prop does not change', () => {
+    const c = fakeController({ hits: 0, judged: 0, running: false });
+    const { rerender } = render(<ScoringPanel controller={c} userOffsetMs={30} />);
+    fireEvent.change(input(), { target: { value: '' } });
+    rerender(<ScoringPanel controller={c} userOffsetMs={30} />);
+    expect(input()).toHaveValue(null);
+    rerender(<ScoringPanel controller={c} userOffsetMs={40} />);
+    expect(input()).toHaveValue(40);
+  });
+
+  it('a clamped value coming back as the prop replaces the typed text (900 → 500)', () => {
+    const c = fakeController({ hits: 0, judged: 0, running: false });
+    function Holder() {
+      const [ms, setMs] = useState(0);
+      return <ScoringPanel controller={c} userOffsetMs={ms} onUserOffsetMsChange={setMs} />;
+    }
+    render(<Holder />);
+    fireEvent.change(input(), { target: { value: '900' } });
+    expect(input()).toHaveValue(500);
+    fireEvent.change(input(), { target: { value: '-80' } });
+    expect(input()).toHaveValue(-80);
+  });
+
+  it('children are the last item of the settings row', () => {
+    const c = fakeController({ hits: 0, judged: 0, running: false });
+    render(
+      <ScoringPanel controller={c}>
+        <div data-testid="extra" />
+      </ScoringPanel>,
+    );
+    const settings = region().querySelector('.card__settings')!;
+    expect(settings.lastElementChild).toBe(screen.getByTestId('extra'));
+    expect(settings.querySelector(':scope > .scoring-card__run-line')).not.toBeNull();
   });
 });

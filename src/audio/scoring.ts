@@ -191,6 +191,14 @@ export interface LatencyInputs {
 const usable = (seconds: number | undefined) =>
   seconds !== undefined && Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
 
+/** The context's own latency: `outputLatency` if usable, else `baseLatency`, else 0. */
+export function contextLatencySeconds({
+  outputLatency,
+  baseLatency,
+}: Pick<LatencyInputs, 'outputLatency' | 'baseLatency'>): number {
+  return usable(outputLatency) ?? usable(baseLatency) ?? 0;
+}
+
 /** How long before a reading's context time the analysed sound was sung, in seconds. */
 export function latencySeconds({
   outputLatency,
@@ -198,6 +206,6 @@ export function latencySeconds({
   analysisWindowSec,
   userOffsetMs,
 }: LatencyInputs): number {
-  const context = usable(outputLatency) ?? usable(baseLatency) ?? 0;
+  const context = contextLatencySeconds({ outputLatency, baseLatency });
   return context + analysisWindowSec / 2 + userOffsetMs / 1000;
 }

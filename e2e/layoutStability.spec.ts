@@ -376,6 +376,48 @@ for (const viewport of VIEWPORTS) {
       }
     });
 
+    test('latency calibration: idle, measuring, Cancel and a too-few run keep every box', async ({
+      page,
+    }) => {
+      test.setTimeout(40000);
+      await setMic(page, 440, 0);
+      await turnMicOn(page);
+      await loadScore(page);
+      const status = page.locator('.calibration__status');
+      await expect(status).toHaveText('Wear headphones. Sing "ta" on each click.');
+      // The button keeps one width across its two labels.
+      const selectors = [...runSelectors, '.calibration__button'];
+      await startRecording(page, selectors, '.calibration');
+      await page.getByRole('button', { name: 'Measure latency' }).click();
+      await expect(status).toHaveText('Listen…');
+      await expect(status).toHaveText(/ of 8$/, { timeout: 5000 });
+      await page.getByRole('button', { name: 'Cancel measuring' }).click();
+      await expect(status).toHaveText('Wear headphones. Sing "ta" on each click.');
+      await page.getByRole('button', { name: 'Measure latency' }).click();
+      await expect(status).toHaveText('Too few clicks heard. Try again.', { timeout: 15000 });
+      const samples = await stopRecording(page);
+      const states = samples.map((s) => s.state);
+      expect(states.some((s) => s.includes('Listen…'))).toBe(true);
+      expect(states.some((s) => s.includes('Cancel measuring') && s.includes(' of 8'))).toBe(true);
+      expect(states.some((s) => s.includes('Measure latencyWear headphones'))).toBe(true);
+      expect(states.at(-1)).toContain('Too few clicks heard. Try again.');
+      expectAllUnchanged(samples);
+
+      // The longest status texts fit the reserved slot.
+      const before = await snapshot(page, selectors);
+      for (const text of [
+        'Measured -1000 ms. Adjustment set to -200 ms.',
+        'Wear headphones. Sing "ta" on each click.',
+        'Sing "ta" on each click: 8 of 8',
+        'Timing was uneven. Try again.',
+        'Turn the mic on to measure.',
+      ]) {
+        await putText(page, '.calibration__status', text);
+        expect(await overflows(page, '.calibration__status'), text).toBe(false);
+        expectUnchanged(await snapshot(page, selectors), before, text);
+      }
+    });
+
     test('progression card: the last-run line appears without moving anything', async ({
       page,
     }) => {

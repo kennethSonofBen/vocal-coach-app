@@ -1161,6 +1161,25 @@ input[type='checkbox'] {
   min-height: calc(2 * 1.5em);
 }
 
+/* Latency calibration (VC-024): one button of fixed width and a two-line status slot, so the
+   texts change without moving anything. */
+.calibration {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.calibration__button {
+  min-width: 13em;
+}
+
+.calibration__status {
+  min-height: calc(2 * 1.5em);
+  line-height: 1.5;
+}
+
 /* Progression card. */
 .progression-card {
   display: grid;
