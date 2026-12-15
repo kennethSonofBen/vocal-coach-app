@@ -83,6 +83,7 @@ test('AC24: turning the mic off removes the Pitch section', async ({ page }) => 
   await page.goto('/');
   await page.getByRole('button', { name: 'Turn on microphone' }).click();
   const pitch = page.getByRole('region', { name: 'Pitch' });
+  await expect(pitch).toBeVisible({ timeout: 3000 });
 
   await page.getByRole('button', { name: 'Turn off microphone' }).click();
   await expect(pitch).toHaveCount(0);
