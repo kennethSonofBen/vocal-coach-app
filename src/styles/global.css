@@ -528,6 +528,36 @@ input[type='checkbox'] {
   display: grid;
   gap: 16px;
   min-width: 0;
+  /* Two alert lines, or the one-row scanning banner (padding, Cancel, bar), whichever is
+     taller; on narrow screens five alert lines, which also hold the wrapped banner. */
+  --picker-alert-lines: 2;
+  --picker-status-height: max(
+    calc(var(--picker-alert-lines) * 1.5rem + 24px),
+    calc(var(--target) + 40px)
+  );
+}
+
+/* The status slot is always there with a fixed height, so the scanning banner and the load or
+   scan errors never move the page (VC-033). The alert and the banner fill it; it fits the
+   longest fixed error text and the scanning banner. Longer error texts are clamped visually; the full text stays in
+   the DOM. */
+.score-picker__status {
+  position: relative;
+  height: var(--picker-status-height);
+}
+
+.score-picker__status > .banner,
+.score-picker__alert {
+  position: absolute;
+  inset: 0;
+}
+
+.score-picker__alert {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--picker-alert-lines);
+  line-clamp: var(--picker-alert-lines);
+  overflow: hidden;
 }
 
 .hero {
@@ -783,6 +813,10 @@ input[type='checkbox'] {
 
   .mic {
     --mic-alert-lines: 4;
+  }
+
+  .score-picker {
+    --picker-alert-lines: 5;
   }
 
   .mic__controls {

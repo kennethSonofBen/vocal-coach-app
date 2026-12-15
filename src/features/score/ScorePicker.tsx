@@ -48,8 +48,6 @@ function scanErrorMessage(error: unknown): string {
 const isAbort = (error: unknown) =>
   typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError';
 
-const ignore = () => {};
-
 /** The entry with `savedAt` set to now. */
 const stamped = (scan: Omit<SavedScan, 'savedAt'>): SavedScan => ({ ...scan, savedAt: Date.now() });
 
@@ -61,6 +59,28 @@ const randomId = () =>
 /** The scanned bytes as a file named after the source, `.mxl` for a zip, else `.musicxml`. */
 const scanResultFile = (bytes: ArrayBuffer, stem: string) =>
   new File([bytes], `${stem}.${isZip(new Uint8Array(bytes)) ? 'mxl' : 'musicxml'}`);
+
+/** How long a scan waits for the store to save and re-list before it is shown anyway. */
+const SAVE_WAIT_MS = 500;
+
+/** A score loaded and ready to show: written (for labels) and performed (repeats expanded). */
+interface Prepared {
+  written: Score;
+  unrolled: Score;
+}
+
+/** A new Recent scans list to show; undefined `recent` means the list is empty. */
+interface ListUpdate {
+  recent: SavedScanInfo[] | undefined;
+}
+
+/** Loads a score file and prepares it for display; throws on parse errors. */
+async function prepare(file: File): Promise<Prepared> {
+  const loaded = await loadScoreFile(file);
+  // Split before unrolling, so the written and performed scores share part ids.
+  const written = splitVoiceParts(shareLyrics(loaded));
+  return { written, unrolled: unrollScore(written) };
+}
 
 /** Decorative icon of the "Open score" card. */
 const ScoreIcon = () => (
@@ -152,57 +172,105 @@ export function ScorePicker({
   // A later refresh (e.g. after a store change) supersedes an earlier one.
   useEffect(refreshRecent, [refreshRecent]);
 
-  /** Saves (or re-saves with a new `savedAt`) without waiting; failures are ignored. */
-  const save = (scan: SavedScan) => {
-    if (!scanStore) return;
-    scanStore.put(scan).then(refreshRecent, ignore);
+  /**
+   * Saves (or re-saves with a new `savedAt`) and re-reads the list, waiting at most
+   * SAVE_WAIT_MS. Resolves with the new list, or undefined when the list should stay as it is
+   * (no store, a failed `put` or `list`, the wait ran out, or a newer list request started). A
+   * list that arrives after the wait is applied on its own if no newer list request started.
+   */
+  const saveAndList = (scan: SavedScan): Promise<ListUpdate | undefined> => {
+    if (!scanStore) return Promise.resolve(undefined);
+    const request = ++listCount.current;
+    const listed = scanStore
+      .put(scan)
+      .then(() => scanStore.list())
+      .then(
+        (infos): ListUpdate => ({ recent: infos.length > 0 ? infos : undefined }),
+        () => undefined,
+      );
+    return new Promise((resolve) => {
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        resolve(undefined);
+      }, SAVE_WAIT_MS);
+      void listed.then((update) => {
+        const current = request === listCount.current;
+        if (!timedOut) {
+          clearTimeout(timer);
+          resolve(current ? update : undefined);
+        } else if (current && update) {
+          setRecent(update.recent);
+        }
+      });
+    });
+  };
+
+  /** Shows a prepared score; every state change happens in this one synchronous batch. */
+  const show = (
+    { written, unrolled }: Prepared,
+    {
+      scanned: fromScan,
+      file,
+      reused = false,
+      update,
+    }: { scanned: boolean; file: File; reused?: boolean; update?: ListUpdate },
+  ) => {
+    setScore(written);
+    setPerformed(unrolled);
+    setScanned(fromScan);
+    setScannedFile(fromScan ? file : undefined);
+    setReusedNotice(reused);
+    if (update) setRecent(update.recent);
+    onClear?.();
+    setError(undefined);
+    setPartId(undefined);
+    setVoice(undefined);
+    const withNotes = written.parts.filter((p) => p.notes.length > 0);
+    if (withNotes.length === 1) select(unrolled, withNotes[0].id);
   };
 
   /**
-   * Loads a score file; `load` is the loadCount value of the request that produced it. Returns
-   * true when the score was loaded and shown.
+   * Loads a scan result, saves it (save before show), then shows it; `load` is the loadCount
+   * value of the request that produced it. A result that fails to parse is never saved.
    */
-  const loadFile = async (
+  const openScanned = async (
     file: File,
     load: number,
-    { scanned: fromScan }: { scanned: boolean },
-  ): Promise<boolean> => {
+    entry: Omit<SavedScan, 'savedAt'>,
+    reused: boolean,
+  ) => {
+    let prepared: Prepared;
     try {
-      const loaded = await loadScoreFile(file);
-      if (load !== loadCount.current) return false;
-      // Split before unrolling, so the written and performed scores share part ids.
-      const written = splitVoiceParts(shareLyrics(loaded));
-      const unrolled = unrollScore(written);
-      setScore(written);
-      setPerformed(unrolled);
-      setScanned(fromScan);
-      setScannedFile(fromScan ? file : undefined);
-      setReusedNotice(false);
-      onClear?.();
-      setError(undefined);
-      setPartId(undefined);
-      setVoice(undefined);
-      const withNotes = written.parts.filter((p) => p.notes.length > 0);
-      if (withNotes.length === 1) select(unrolled, withNotes[0].id);
-      return true;
+      prepared = await prepare(file);
     } catch (e) {
-      if (load !== loadCount.current) return false;
-      setError(fromScan ? `${errorMessage(e)} ${FALLBACK_HINT}` : errorMessage(e));
-      return false;
+      if (load === loadCount.current) setError(`${errorMessage(e)} ${FALLBACK_HINT}`);
+      return;
     }
+    if (load !== loadCount.current) return;
+    const update = await saveAndList(stamped(entry));
+    if (load !== loadCount.current) {
+      // A newer request took over; the store did change, so keep the list true to it.
+      if (update) setRecent(update.recent);
+      return;
+    }
+    show(prepared, { scanned: true, file, reused, update });
   };
 
   /** Loads a saved scan like a fresh one, and marks it as just used. */
-  const loadSaved = async (saved: SavedScan, load: number): Promise<boolean> => {
-    const ok = await loadFile(scanResultFile(saved.bytes, saved.name), load, { scanned: true });
-    if (ok) save(stamped(saved));
-    return ok;
-  };
+  const loadSaved = (saved: SavedScan, load: number, reused: boolean) =>
+    openScanned(scanResultFile(saved.bytes, saved.name), load, saved, reused);
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    await loadFile(file, ++loadCount.current, { scanned: false });
+    const load = ++loadCount.current;
+    try {
+      const prepared = await prepare(file);
+      if (load === loadCount.current) show(prepared, { scanned: false, file });
+    } catch (e) {
+      if (load === loadCount.current) setError(errorMessage(e));
+    }
   };
 
   const handleScan = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -212,6 +280,8 @@ export function ScorePicker({
     const controller = new AbortController();
     scanAbort.current = controller;
     setScanning(true);
+    // The status slot shows one thing at a time: a new scan replaces an old error.
+    setError(undefined);
     const stem = stripExtension(file.name);
     // Without a store, nothing is awaited before the request (as before VC-020).
     let hash: string | undefined;
@@ -222,7 +292,7 @@ export function ScorePicker({
       if (load !== loadCount.current) return;
       if (saved) {
         setScanning(false);
-        if ((await loadSaved(saved, load)) && load === loadCount.current) setReusedNotice(true);
+        await loadSaved(saved, load, true);
         return;
       }
     }
@@ -238,9 +308,12 @@ export function ScorePicker({
     }
     if (load !== loadCount.current) return;
     setScanning(false);
-    if (await loadFile(scanResultFile(bytes, stem), load, { scanned: true })) {
-      save(stamped({ id: hash ?? randomId(), name: stem, bytes }));
-    }
+    await openScanned(
+      scanResultFile(bytes, stem),
+      load,
+      { id: hash ?? randomId(), name: stem, bytes },
+      false,
+    );
   };
 
   const openSaved = async (id: string) => {
@@ -248,7 +321,7 @@ export function ScorePicker({
     const load = ++loadCount.current;
     const saved = await scanStore.get(id).catch(() => undefined);
     if (load !== loadCount.current) return;
-    if (saved) await loadSaved(saved, load);
+    if (saved) await loadSaved(saved, load, false);
     else refreshRecent();
   };
 
@@ -317,17 +390,27 @@ export function ScorePicker({
         </div>
       </div>
       {!omrUrl && <p className="muted small">{NO_SERVICE_NOTE}</p>}
-      {scanning && (
-        <div className="banner banner--info">
-          <p className="banner__row">
-            <span role="status">Scanning… this can take a minute.</span>{' '}
-            <button type="button" className="btn btn--secondary" onClick={cancelScan}>
-              Cancel
-            </button>
-          </p>
-          <div className="indeterminate" aria-hidden="true" />
-        </div>
-      )}
+      {/* Always rendered with a fixed height, so activity and errors never move the page. It has
+          no role: the banner and the alert inside keep theirs. */}
+      <div className="score-picker__status">
+        {scanning ? (
+          <div className="banner banner--info">
+            <p className="banner__row">
+              <span role="status">Scanning… this can take a minute.</span>{' '}
+              <button type="button" className="btn btn--secondary" onClick={cancelScan}>
+                Cancel
+              </button>
+            </p>
+            <div className="indeterminate" aria-hidden="true" />
+          </div>
+        ) : (
+          error && (
+            <p role="alert" className="alert score-picker__alert">
+              {error}
+            </p>
+          )
+        )}
+      </div>
       {recent && (
         <section aria-labelledby={recentHeadingId}>
           <h3 id={recentHeadingId}>Recent scans</h3>
@@ -362,11 +445,6 @@ export function ScorePicker({
             ))}
           </ul>
         </section>
-      )}
-      {error && (
-        <p role="alert" className="alert">
-          {error}
-        </p>
       )}
       {score && reusedNotice && <p className="banner banner--warning">{REUSED_NOTICE}</p>}
       {score && scanned && <p className="banner banner--warning">{SCANNED_NOTICE}</p>}

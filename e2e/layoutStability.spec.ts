@@ -11,8 +11,10 @@ import { expect, test, type Page } from '@playwright/test';
  *   the test grants or denies it; in 'deny' mode it fails with NotAllowedError.
  * - snapshot(selectors): page-relative boxes.
  * - record(selectors, stateSelector, silenceOn): a box snapshot after every DOM change, with the
- *   text of `stateSelector`; the mic is silenced once when that text first contains
- *   `silenceOn`. */
+ *   text of `stateSelector` and the dateTime of every Recent scans entry; the mic is silenced
+ *   once when that text first contains `silenceOn`.
+ * - If window.__layoutRecordOnLoad holds record()'s arguments (set by a later init script),
+ *   recording starts on DOMContentLoaded. */
 const IN_PAGE = `(() => {
   let mode = 'grant';
   let pending = null;
@@ -71,7 +73,8 @@ const IN_PAGE = `(() => {
           silenced = true;
           mic(settings.freq, 0);
         }
-        samples.push({ state, boxes: snapshot(selectors) });
+        const times = [...document.querySelectorAll('.recent-grid time')].map((t) => t.dateTime);
+        samples.push({ state, times, boxes: snapshot(selectors) });
       };
       sample();
       observer = new MutationObserver(sample);
@@ -79,6 +82,10 @@ const IN_PAGE = `(() => {
     },
     stop: () => { observer?.disconnect(); observer = null; return samples; },
   };
+  document.addEventListener('DOMContentLoaded', () => {
+    const args = window.__layoutRecordOnLoad;
+    if (args) window.__layout.record(...args);
+  });
 })()`;
 
 interface Box {
@@ -90,6 +97,8 @@ interface Box {
 type Snapshot = Record<string, Box | null>;
 interface Sample {
   state: string;
+  /** dateTime of every Recent scans entry, in list order. */
+  times: string[];
   boxes: Snapshot;
 }
 
@@ -150,6 +159,92 @@ const turnMicOn = async (page: Page) => {
   await page.getByRole('button', { name: 'Turn on microphone' }).click();
   await expect(page.getByRole('region', { name: 'Pitch' })).toBeVisible({ timeout: 3000 });
 };
+
+// VC-033: the score picker's status slot, Recent scans and notices.
+
+// Only Node global used here; declared locally so the project needs no @types/node.
+declare const Buffer: { from(bytes: number[]): unknown };
+
+const OMR = 'http://omr.invalid/convert';
+const CORS = { 'Access-Control-Allow-Origin': '*' };
+const PNG = 'e2e/fixtures/tiny-page.png';
+const MXL = 'e2e/fixtures/two-parts.mxl';
+const HINT = 'Convert your PDF or photo to .mxl with Audiveris or MuseScore and open it above.';
+
+/**
+ * Answers the OMR service with two-parts.mxl, or with `status` and `{ error }`. A held route
+ * answers only after `release()`; from then on it answers at once.
+ */
+async function routeOmr(page: Page, { status = 200, error = '', held = false } = {}) {
+  let release = () => {};
+  const gate = held ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve();
+  await page.route(OMR, async (route) => {
+    await gate;
+    // A cancelled request can no longer be answered.
+    await (
+      status === 200
+        ? route.fulfill({ status, headers: CORS, path: MXL })
+        : route.fulfill({ status, headers: CORS, json: error ? { error } : {} })
+    ).catch(() => {});
+  });
+  return { release: () => release() };
+}
+
+/** Starts the recorder from the init script on DOMContentLoaded of the next load. */
+const recordOnNextLoad = (page: Page, selectors: string[], stateSelector: string) =>
+  page.addInitScript({
+    content: `window.__layoutRecordOnLoad = ${JSON.stringify([selectors, stateSelector, ''])};`,
+  });
+
+/** Scans tiny-page.png with the service answering two-parts.mxl, then reloads. */
+async function scanOnceAndReload(page: Page) {
+  await routeOmr(page);
+  await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+  await expect(page.getByRole('button', { name: 'Open tiny-page' })).toBeVisible({
+    timeout: 5000,
+  });
+  await page.reload();
+}
+
+/** True when the Recent scans section is the last element child of `.score-picker`. */
+const recentIsLast = (page: Page) =>
+  page.evaluate<boolean>(
+    `(() => { const section = document.querySelector('.recent-grid').parentElement; return section.parentElement.matches('.score-picker') && section.parentElement.lastElementChild === section; })()`,
+  );
+
+/** Every ScoreParseError message in src/score/ (the unknown step with a one-letter step). */
+const PARSE_ERRORS = [
+  'The score has an unknown note step "H".',
+  'The score has a note without an octave.',
+  'This file is not a valid MusicXML file.',
+  'Cannot open this score: timewise MusicXML is not supported.',
+  'Cannot open this file: it is not a MusicXML score.',
+  'This score contains no parts.',
+  'This file is not a valid .mxl file.',
+  'This .mxl file contains no MusicXML score.',
+];
+/** The MESSAGES texts of omr-service/server.mjs. */
+const SERVICE_MESSAGES = [
+  'Only PDF, PNG and JPEG files can be scanned.',
+  'This file is too large to scan.',
+  'No music was recognised in this file.',
+  'Scanning took too long.',
+  'The scanning engine is not installed.',
+  'The scanner is busy. Try again in a minute.',
+  'Scanning failed.',
+  'Not found.',
+];
+const FIXED_ERRORS = [
+  ...PARSE_ERRORS,
+  ...PARSE_ERRORS.map((m) => `${m} ${HINT}`),
+  'This file could not be opened.',
+  `This file could not be scanned. ${HINT}`,
+  `The scanning service could not be reached. ${HINT}`,
+  `Scanning failed (HTTP 503). ${HINT}`,
+  ...SERVICE_MESSAGES.map((m) => `${m} ${HINT}`),
+];
+
+const slotSelectors = ['.open-cards', '.score-picker__status'];
 
 const VIEWPORTS = [
   { width: 1280, height: 900 },
@@ -431,5 +526,181 @@ for (const viewport of VIEWPORTS) {
       expectUnchanged(await snapshot(page, headerSelectors), idle, 'long error');
       await expect(alert).toHaveText(long);
     });
+
+    test('status slot: idle → scanning → 422 alert, and idle → scanning → Cancel', async ({
+      page,
+    }) => {
+      const omr = await routeOmr(page, {
+        status: 422,
+        error: 'No music was recognised in this file.',
+        held: true,
+      });
+      await startRecording(page, slotSelectors, '.score-picker__status');
+      await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+      await expect(page.getByRole('status')).toHaveText('Scanning… this can take a minute.');
+      omr.release();
+      const alert = page.getByRole('alert');
+      await expect(alert).toContainText('No music was recognised in this file.', {
+        timeout: 5000,
+      });
+      await expect(alert).toContainText(HINT);
+      let samples = await stopRecording(page);
+      expect(samples.some((s) => s.state.includes('Scanning…'))).toBe(true);
+      expectAllUnchanged(samples);
+
+      await page.reload();
+      await page.unroute(OMR);
+      await routeOmr(page, { held: true });
+      await startRecording(page, slotSelectors, '.score-picker__status');
+      await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+      await expect(page.getByRole('status')).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByRole('status')).toHaveCount(0);
+      samples = await stopRecording(page);
+      expect(samples.some((s) => s.state.includes('Scanning…'))).toBe(true);
+      expect(samples.at(-1)!.state).toBe('');
+      expectAllUnchanged(samples);
+    });
+
+    test('status slot: a failed scan and a bad file keep the title, parts and practice', async ({
+      page,
+    }) => {
+      const omr = await routeOmr(page, { status: 500, error: 'Scanning failed.', held: true });
+      await loadScore(page);
+      await startRecording(
+        page,
+        ['.score-title', '.part-grid', '.practice', '.transport'],
+        '.score-picker__status',
+      );
+      await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+      await expect(page.getByRole('status')).toBeVisible();
+      omr.release();
+      await expect(page.getByRole('alert')).toContainText('Scanning failed.', { timeout: 5000 });
+      await page.getByLabel('Open score').setInputFiles('e2e/fixtures/not-a-score.txt');
+      await expect(page.getByRole('alert')).toContainText('not a valid MusicXML file');
+      const samples = await stopRecording(page);
+      expect(samples.some((s) => s.state.includes('Scanning…'))).toBe(true);
+      expectAllUnchanged(samples);
+    });
+
+    test('status slot: every fixed error text fits; a long service message is clamped', async ({
+      page,
+    }) => {
+      const before = await snapshot(page, ['.score-picker__status']);
+      const long = 'x'.repeat(19) + ' '; // 20 characters
+      const message = long.repeat(20).trimEnd() + '.'; // 400 characters
+      expect(message).toHaveLength(400);
+      await routeOmr(page, { status: 503, error: message });
+      await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+      const alert = page.getByRole('alert');
+      await expect(alert).toContainText(message, { timeout: 5000 });
+      expectUnchanged(await snapshot(page, ['.score-picker__status']), before, 'long message');
+      for (const text of FIXED_ERRORS) {
+        await putText(page, '.score-picker__alert', text);
+        expect(await overflows(page, '.score-picker__alert'), text).toBe(false);
+        expectUnchanged(await snapshot(page, ['.score-picker__status']), before, text);
+      }
+    });
+
+    test('status slot: the scanning banner fits', async ({ page }) => {
+      const before = await snapshot(page, ['.score-picker__status']);
+      await routeOmr(page, { held: true });
+      await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+      await expect(page.getByRole('status')).toBeVisible();
+      expect(await overflows(page, '.score-picker__status')).toBe(false);
+      // The slot's overflow ignores the banner's padding, so check its content too.
+      const bannerFits = await page.evaluate<boolean>(
+        `(() => { const b = document.querySelector('.score-picker__status > .banner'); const bar = b.querySelector('.indeterminate').getBoundingClientRect(); return bar.bottom + parseFloat(getComputedStyle(b).paddingBottom) <= b.getBoundingClientRect().bottom + 0.5; })()`,
+      );
+      expect(bannerFits).toBe(true);
+      expectUnchanged(await snapshot(page, ['.score-picker__status']), before, 'scanning');
+      await page.getByRole('button', { name: 'Cancel' }).click();
+    });
+
+    test('Recent scans: appearing after first paint moves nothing and comes last', async ({
+      page,
+    }) => {
+      await scanOnceAndReload(page);
+      await recordOnNextLoad(page, slotSelectors, '.score-picker');
+      await page.reload();
+      await expect(page.getByRole('button', { name: 'Open tiny-page' })).toBeVisible();
+      const samples = (await stopRecording(page)).filter((s) =>
+        slotSelectors.every((selector) => s.boxes[selector]),
+      );
+      // The list came in after the cards and the slot were first shown.
+      expect(samples[0].state).not.toContain('Recent scans');
+      expect(samples.at(-1)!.state).toContain('Recent scans');
+      expectAllUnchanged(samples);
+      expect(await recentIsLast(page)).toBe(true);
+    });
+
+    const scoreSelectors = ['.score-title', '.part-grid'];
+
+    test('first scan: the score shows with Recent scans, the notice and Download', async ({
+      page,
+    }) => {
+      await routeOmr(page);
+      await startRecording(page, scoreSelectors, '.score-picker');
+      await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+      await expect(page.getByRole('button', { name: 'Open tiny-page' })).toBeVisible({
+        timeout: 5000,
+      });
+      const shown = (await stopRecording(page)).filter((s) => s.boxes['.score-title']);
+      expect(shown[0].state).toContain('Recent scans');
+      expect(shown[0].state).toContain('Scanned score:');
+      expect(shown[0].state).toContain('Download .mxl');
+      for (const s of shown) expectUnchanged(s.boxes, shown[0].boxes, `in "${s.state}"`);
+    });
+
+    test('a second scan: the new entry is listed when the new score shows', async ({ page }) => {
+      await routeOmr(page);
+      await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+      await expect(page.getByRole('button', { name: 'Open tiny-page' })).toBeVisible({
+        timeout: 5000,
+      });
+      // Picking a part shows when the new score replaces this one: the part line resets.
+      await page.getByRole('radio', { name: /^Tenor/ }).check();
+      await expect(page.getByText('Pick your part')).toHaveCount(0);
+      const png = await (await page.request.get(`/${PNG}`)).body();
+      await startRecording(page, scoreSelectors, '.score-picker');
+      await page.getByLabel('Scan sheet music').setInputFiles({
+        name: 'other-page.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from([...png, 0]) as never,
+      });
+      await expect(page.getByRole('button', { name: 'Open other-page' })).toBeVisible({
+        timeout: 5000,
+      });
+      const samples = await stopRecording(page);
+      const first = samples.findIndex((s) => s.state.includes('Pick your part'));
+      expect(first).toBeGreaterThan(0);
+      expect(samples.slice(0, first).every((s) => !s.state.includes('other-page'))).toBe(true);
+      expect(samples[first].state).toContain('other-page');
+      for (const s of samples.slice(first)) {
+        expectUnchanged(s.boxes, samples[first].boxes, `in "${s.state}"`);
+      }
+    });
+
+    for (const how of ['reuse', 'Open'] as const) {
+      test(`after a reload, ${how}: the title shows with the re-stamped list`, async ({ page }) => {
+        await scanOnceAndReload(page);
+        await expect(page.getByRole('button', { name: 'Open tiny-page' })).toBeVisible();
+        await startRecording(page, scoreSelectors, '.score-picker');
+        if (how === 'reuse') await page.getByLabel('Scan sheet music').setInputFiles(PNG);
+        else await page.getByRole('button', { name: 'Open tiny-page' }).click();
+        await expect(page.getByRole('heading', { name: 'Two Parts' })).toBeVisible({
+          timeout: 5000,
+        });
+        const samples = await stopRecording(page);
+        const before = samples[0].times;
+        expect(before).toHaveLength(1);
+        const shown = samples.filter((s) => s.boxes['.score-title']);
+        expect(shown[0].times).toHaveLength(1);
+        expect(shown[0].times).not.toEqual(before);
+        const reuseNotice = shown[0].state.includes('Opened your saved scan of this file.');
+        expect(reuseNotice).toBe(how === 'reuse');
+        for (const s of shown) expectUnchanged(s.boxes, shown[0].boxes, `in "${s.state}"`);
+      });
+    }
   });
 }
