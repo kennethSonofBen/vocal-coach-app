@@ -79,11 +79,16 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
       },
     };
   });
+  const progressAvailable =
+    selection !== undefined &&
+    mixTracks(selection.score, selection.partId, selection.voice).length > 1;
+  // A run still in its grace period is finished on unmount, so no timer reports it later.
+  useEffect(() => () => scoring.flush(), [scoring]);
   useEffect(() => {
     setLatest({
       userOffsetMs,
       onRunEnd: (result) => {
-        if (progressive) setProgress((p) => applyRun(p, result).progress);
+        if (progressive && progressAvailable) setProgress((p) => applyRun(p, result).progress);
         onRunResult?.(result);
       },
     });
@@ -97,9 +102,6 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
     setSelection(next);
   };
 
-  const progressAvailable =
-    selection !== undefined &&
-    mixTracks(selection.score, selection.partId, selection.voice).length > 1;
   const mixOverride =
     progressive && progressAvailable ? PROGRESSION_STAGES[progress.stage] : undefined;
 

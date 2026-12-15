@@ -109,7 +109,9 @@ export function PlaybackControls({
   });
 
   // A new score, part or voice starts in the stopped state (the effect below stops the old player).
-  if (shown.score !== score || shown.partId !== partId || shown.voice !== voice) {
+  const selectionChanged =
+    shown.score !== score || shown.partId !== partId || shown.voice !== voice;
+  if (selectionChanged) {
     setShown({ score, partId, voice });
     setStatus('stopped');
     setBar(undefined);
@@ -125,8 +127,11 @@ export function PlaybackControls({
     lastOverride?.accompanimentPercent !== overrideAccompaniment
   ) {
     setLastOverride(mixOverride);
-    // Override turned off: its last values become the manual values, so nothing jumps.
-    if (lastOverride && !mixOverride) setVolumes(overrideVolumes(lastOverride, trackIds));
+    // Override turned off: its last values become the manual values, so nothing jumps. A new
+    // selection in the same render starts from the defaults instead (its reset wins).
+    if (lastOverride && !mixOverride && !selectionChanged) {
+      setVolumes(overrideVolumes(lastOverride, trackIds));
+    }
   }
 
   useEffect(() => {

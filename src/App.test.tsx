@@ -505,7 +505,7 @@ describe('App', () => {
       const frames = stubAnimationFrames();
       const ctx = new FakeAudioContext();
       const onRunResult = vi.fn();
-      render(
+      const { unmount } = render(
         <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
       );
       await turnMicOn(ctx);
@@ -528,7 +528,7 @@ describe('App', () => {
         // The end check fires ~1.12 s after Play; the grace period (≥ 0.1 s) follows it.
         act(() => vi.advanceTimersByTime(grace ? 2000 : 1130));
       };
-      return { ctx, frames, onRunResult, playThrough };
+      return { ctx, frames, onRunResult, playThrough, unmount };
     };
 
     const checkbox = () => screen.getByRole('checkbox', { name: 'Progressive accompaniment' });
@@ -611,6 +611,19 @@ describe('App', () => {
       expect(checkbox()).toBeChecked();
       expect(panel()).toHaveTextContent('Stage 1 of 5');
       expect(screen.getByRole('slider', { name: 'Choir, voice 2' })).toHaveValue('0');
+    });
+
+    it('unmounting flushes a run in its grace period; no timer reports it later', async () => {
+      const { onRunResult, playThrough, unmount } = await setup();
+      fireEvent.click(checkbox());
+      playThrough(false); // ended; the result is still in its grace period
+      expect(onRunResult).not.toHaveBeenCalled();
+      unmount();
+      expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ ratio: 1, completed: true }),
+      );
+      act(() => vi.advanceTimersByTime(5000));
+      expect(onRunResult).toHaveBeenCalledTimes(1);
     });
   });
 

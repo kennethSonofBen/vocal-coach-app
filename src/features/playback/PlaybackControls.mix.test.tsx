@@ -377,4 +377,26 @@ describe('VC-013 mixOverride', () => {
     expect(factory.mock.calls[0][4]).toEqual({ gains: { mine: 1, B: 0.7 } });
     expect(player.setTrackGain).not.toHaveBeenCalled();
   });
+
+  it('a new selection with the override turned off in the same render starts from the defaults', () => {
+    const solo: Score = { ...score, parts: [score.parts[1]] };
+    const player = fakePlayer();
+    const factory = vi.fn<Factory>(() => player);
+    const { rerender } = render(
+      <PlaybackControls
+        score={score}
+        partId="T"
+        createPlayer={factory}
+        mixOverride={stage(0, 100)}
+      />,
+    );
+    expect(percentOf('My part')).toBe('0');
+    rerender(<PlaybackControls score={solo} partId="B" createPlayer={factory} />);
+    expect(sliderNames()).toEqual(['My part']);
+    expect(percentOf('My part')).toBe('100');
+    expect(slider('My part')).toBeEnabled();
+    click('Play');
+    expect(factory).toHaveBeenCalledOnce();
+    expect(factory.mock.calls[0][4]).toBeUndefined();
+  });
 });
