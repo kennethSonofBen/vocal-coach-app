@@ -66,13 +66,15 @@ export function laneRange(midis: number[]): LaneRange {
 /** Visible width in quarters: 2.5 of the most common bar length. */
 export function laneWidth(measures: Pick<Measure, 'durationQuarter'>[]): number {
   const counts = new Map<number, number>();
+  for (const { durationQuarter } of measures) {
+    counts.set(durationQuarter, (counts.get(durationQuarter) ?? 0) + 1);
+  }
+  // Map keeps insertion order, so a strict `>` leaves ties with the length that occurs first.
   let best: number | undefined;
   let bestCount = 0;
-  for (const { durationQuarter } of measures) {
-    const count = (counts.get(durationQuarter) ?? 0) + 1;
-    counts.set(durationQuarter, count);
+  for (const [duration, count] of counts) {
     if (count > bestCount) {
-      best = durationQuarter;
+      best = duration;
       bestCount = count;
     }
   }

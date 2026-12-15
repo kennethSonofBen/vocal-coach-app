@@ -34,6 +34,7 @@ describe('laneWidth', () => {
     [[1, 3, 3, 3], 7.5],
     [[], 10],
     [[3, 4], 7.5], // tie: the first one
+    [[3, 4, 4, 3], 7.5], // tie: first to occur, not first to reach the count
   ])('%j → %d', (durations, width) => {
     expect(laneWidth(bars(...durations))).toBe(width);
   });
