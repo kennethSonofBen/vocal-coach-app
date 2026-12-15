@@ -4,6 +4,7 @@ import { loadScoreFile } from '../../score/loadScoreFile.ts';
 import { OmrError, scanSheetMusic } from '../../score/omrClient.ts';
 import { partLabel } from '../../score/partLabel.ts';
 import type { Score } from '../../score/types.ts';
+import { splitVoiceParts } from '../../score/splitVoices.ts';
 import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
 
@@ -74,15 +75,17 @@ export function ScorePicker({ onSelect, onClear, omrUrl }: ScorePickerProps) {
     try {
       const loaded = await loadScoreFile(file);
       if (load !== loadCount.current) return;
-      const unrolled = unrollScore(loaded);
-      setScore(loaded);
+      // Split before unrolling, so the written and performed scores share part ids.
+      const written = splitVoiceParts(loaded);
+      const unrolled = unrollScore(written);
+      setScore(written);
       setPerformed(unrolled);
       setScanned(fromScan);
       onClear?.();
       setError(undefined);
       setPartId(undefined);
       setVoice(undefined);
-      const withNotes = loaded.parts.filter((p) => p.notes.length > 0);
+      const withNotes = written.parts.filter((p) => p.notes.length > 0);
       if (withNotes.length === 1) select(unrolled, withNotes[0].id);
     } catch (e) {
       if (load !== loadCount.current) return;

@@ -337,8 +337,9 @@ describe('AC selection fix: changing part or score while playing stops the old p
 });
 
 describe('VC-017: voices within a part', () => {
+  // VC-019: each voice on its own staff (piano style), so the part doesn't split.
   const v = (step: string, octave: number, voice: string) =>
-    `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>${voice}</voice></note>`;
+    `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>${voice}</voice><staff>${voice}</staff></note>`;
   const choirXml = scoreXml('Choir Piece', [
     [
       'C',
@@ -399,8 +400,9 @@ describe('VC-017: voices within a part', () => {
 });
 
 describe('VC-017 AC picker: extra cases', () => {
+  // VC-019: each voice on its own staff (piano style), so the part doesn't split.
   const v = (step: string, octave: number, voice: string) =>
-    `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>${voice}</voice></note>`;
+    `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>1</duration><voice>${voice}</voice><staff>${voice}</staff></note>`;
   const twoVoiceSolo = scoreXml('Duet', [
     ['C', 'Choir', `${v('C', 5, '1')}<backup><duration>1</duration></backup>${v('A', 4, '2')}`],
   ]);

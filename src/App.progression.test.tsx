@@ -43,7 +43,9 @@ async function setup() {
     fireEvent.change(screen.getByLabelText('Open score'), {
       target: { files: [new File([xml], name)] },
     });
-    await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+    // VC-019: two-voice scores split into parts and are no longer auto-selected, so wait for
+    // the part list rather than the Play button.
+    await screen.findByRole('group', { name: 'Parts' }, { timeout: 5000 });
   };
   /** Plays a passing run (all A4) to its natural end, grace period included. */
   const playThrough = () => {
@@ -74,7 +76,7 @@ describe('VC-013: stage advance needs progressive mode on and available', () => 
     const { onRunResult, load, playThrough } = await setup();
     await load(twoVoices, 'two-voices.musicxml');
     fireEvent.click(
-      await screen.findByRole('radio', { name: /^Voice 2 \(lower\)/ }, { timeout: 5000 }),
+      await screen.findByRole('radio', { name: /^Choir \(lower\)/ }, { timeout: 5000 }),
     );
     fireEvent.click(checkbox()); // mode on
     await load(fourA4, 'four-a4.musicxml'); // one part: mode kept, but not available
@@ -90,7 +92,7 @@ describe('VC-013: stage advance needs progressive mode on and available', () => 
     const { onRunResult, load, playThrough } = await setup();
     await load(twoVoices, 'two-voices.musicxml');
     fireEvent.click(
-      await screen.findByRole('radio', { name: /^Voice 2 \(lower\)/ }, { timeout: 5000 }),
+      await screen.findByRole('radio', { name: /^Choir \(lower\)/ }, { timeout: 5000 }),
     );
     fireEvent.click(checkbox());
     playThrough();
@@ -128,7 +130,7 @@ describe('VC-014: looping a bar range in progressive mode', () => {
     const { onRunResult, load, runFrames } = await setup();
     await load(twoBars, 'two-bars.musicxml');
     fireEvent.click(
-      await screen.findByRole('radio', { name: /^Voice 2 \(lower\)/ }, { timeout: 5000 }),
+      await screen.findByRole('radio', { name: /^Choir \(lower\)/ }, { timeout: 5000 }),
     );
     fireEvent.click(checkbox());
     fireEvent.change(screen.getByLabelText('From bar'), { target: { value: '2' } });

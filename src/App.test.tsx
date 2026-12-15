@@ -404,14 +404,14 @@ describe('App', () => {
     };
 
     it('voice 2 (A4) selected: a 440 Hz mic hits every note', async () => {
-      const onRunResult = await runVoice(/^Voice 2 \(lower\)/);
+      const onRunResult = await runVoice(/^Choir \(lower\)/);
       expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ hits: 4, scorable: 4, completed: true }),
       );
     });
 
     it('voice 1 (C5) selected: the same readings hit nothing', async () => {
-      const onRunResult = await runVoice(/^Voice 1 \(upper\)/);
+      const onRunResult = await runVoice(/^Choir \(upper\)/);
       expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ hits: 0, scorable: 4, completed: true }),
       );
@@ -513,7 +513,7 @@ describe('App', () => {
         target: { files: [new File([twoVoices], 'two-voices.musicxml')] },
       });
       fireEvent.click(
-        await screen.findByRole('radio', { name: /^Voice 2 \(lower\)/ }, { timeout: 5000 }),
+        await screen.findByRole('radio', { name: /^Choir \(lower\)/ }, { timeout: 5000 }),
       );
       ctx.analysers[0].signal = sine(440, ctx.sampleRate);
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -532,7 +532,7 @@ describe('App', () => {
     };
 
     const checkbox = () => screen.getByRole('checkbox', { name: 'Progressive accompaniment' });
-    const other = () => screen.getByRole('slider', { name: 'Choir, voice 1' });
+    const other = () => screen.getByRole('slider', { name: 'Choir (upper)' });
     const panel = () => screen.getByRole('region', { name: 'Progression' });
 
     it('starts at stage 1 with fixed, disabled sliders and advances on a passing run', async () => {
@@ -599,18 +599,18 @@ describe('App', () => {
       expect(other()).toHaveValue('0');
     });
 
-    it('a voice change flushes a pending run and resets the stage, keeping the mode', async () => {
+    it('switching to the other split part flushes a pending run and resets the stage, keeping the mode', async () => {
       const { onRunResult, playThrough } = await setup();
       fireEvent.click(checkbox());
       playThrough(false); // ended; the result is still in its grace period
       expect(onRunResult).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('radio', { name: /^Voice 1 \(upper\)/ }));
+      fireEvent.click(screen.getByRole('radio', { name: /^Choir \(upper\)/ }));
       expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ ratio: 1, completed: true }),
       );
       expect(checkbox()).toBeChecked();
       expect(panel()).toHaveTextContent('Stage 1 of 5');
-      expect(screen.getByRole('slider', { name: 'Choir, voice 2' })).toHaveValue('0');
+      expect(screen.getByRole('slider', { name: 'Choir (lower)' })).toHaveValue('0');
     });
 
     it('unmounting flushes a run in its grace period; no timer reports it later', async () => {
