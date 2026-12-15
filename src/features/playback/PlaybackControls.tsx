@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { AudioContextHolder, Closable } from '../../audio/audioContext.ts';
 import {
   createPartPlayer,
   type AudioContextLike,
@@ -15,6 +16,9 @@ export interface PlaybackControlsProps {
   partId: string;
   /** Player factory; tests pass a fake (jsdom has no Web Audio). */
   createPlayer?: CreatePlayer;
+  /** Shared AudioContext (used on the first Play, never closed here). Without it the controls
+   * create their own context and close it on unmount. */
+  audio?: AudioContextHolder<AudioContextLike & Closable>;
 }
 
 type Status = 'stopped' | 'playing' | 'paused';
@@ -33,12 +37,14 @@ export function PlaybackControls({
   score,
   partId,
   createPlayer = createPartPlayer,
+  audio,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
   const [tempoPercent, setTempoPercent] = useState(MAX_TEMPO_PERCENT);
   const [shown, setShown] = useState({ score, partId });
-  const ctxRef = useRef<(AudioContextLike & { close(): Promise<void> }) | undefined>(undefined);
+  // Only a context the controls created themselves (no `audio` holder) is kept and closed here.
+  const ctxRef = useRef<(AudioContextLike & Closable) | undefined>(undefined);
   const playerRef = useRef<PartPlayer | undefined>(undefined);
 
   // A new score or part starts in the stopped state (the effect below stops the old player).
@@ -78,11 +84,13 @@ export function PlaybackControls({
   const rate = tempoPercent / 100;
   const bpm = Math.round(buildTempoMap(score.tempos).segments[0].bpm * rate);
 
+  // Created on the first Play click (a user gesture), so autoplay rules are met.
+  const getContext = (): AudioContextLike =>
+    audio?.get() ?? (ctxRef.current ??= new AudioContext());
+
   const getPlayer = (): PartPlayer => {
     if (playerRef.current) return playerRef.current;
-    // Created on the first Play click (a user gesture), so autoplay rules are met.
-    ctxRef.current ??= new AudioContext();
-    const player = createPlayer(ctxRef.current, score, partId);
+    const player = createPlayer(getContext(), score, partId);
     player.setRate(rate);
     player.onEnded = () => {
       if (playerRef.current !== player) return;
@@ -99,7 +107,7 @@ export function PlaybackControls({
       player.pause();
       setStatus('paused');
     } else {
-      void ctxRef.current?.resume();
+      void getContext().resume();
       player.play();
       setStatus('playing');
     }

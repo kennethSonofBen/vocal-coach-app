@@ -17,3 +17,22 @@ export function midiToNoteName(midi: number): string {
   const octave = Math.floor(rounded / 12) - 1;
   return `${NOTE_NAMES[pitchClass]}${octave}`;
 }
+
+/** Converts a frequency in Hz to a fractional MIDI number, e.g. 440 → 69, 466.16 → 70. */
+export function frequencyToMidi(hz: number): number {
+  return A4_MIDI + 12 * Math.log2(hz / A4_FREQUENCY);
+}
+
+export interface PitchDescription {
+  /** Nearest note with sharps, e.g. "A#4". */
+  noteName: string;
+  /** Whole cents from that note, in [-50, 49]; exactly +50 belongs to the note above. */
+  cents: number;
+}
+
+/** Nearest note name and the offset from it in whole cents, e.g. 446 Hz → A4, +23. */
+export function describePitch(hz: number): PitchDescription {
+  const totalCents = Math.round(frequencyToMidi(hz) * 100);
+  const midi = Math.round(totalCents / 100); // .5 rounds up: ties go to the higher note
+  return { noteName: midiToNoteName(midi), cents: totalCents - midi * 100 };
+}

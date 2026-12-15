@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LEAD_SEC, type PartPlayer } from '../../audio/partPlayer.ts';
 import type { Note, Score } from '../../score/types.ts';
 import { FakeAudioContext } from '../../test/fakeAudioContext.ts';
+import { createAudioContextHolder } from '../../audio/audioContext.ts';
 import { PlaybackControls } from './PlaybackControls.tsx';
 
 const note = (midi: number, startQuarter: number, durationQuarter: number): Note => ({
@@ -358,5 +359,65 @@ describe('AC selection fix: new part or score stops the old playback', () => {
     click('Play');
     unmount();
     expect(player.stop).toHaveBeenCalled();
+  });
+});
+
+describe('AC12 (VC-010): optional shared AudioContext holder', () => {
+  it('uses the holder on the first Play, lazily, and does not close it on unmount', () => {
+    const ctx = new FakeAudioContext();
+    const create = vi.fn(() => ctx);
+    const audio = createAudioContextHolder(create);
+    const createPlayer = vi.fn(() => fakePlayer());
+    const { unmount } = render(
+      <PlaybackControls score={score} partId="P1" createPlayer={createPlayer} audio={audio} />,
+    );
+    expect(create).not.toHaveBeenCalled();
+    click('Play');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(createPlayer).toHaveBeenCalledWith(ctx, score, 'P1');
+    expect(ctx.resumeCalls).toBe(1);
+    expect(contexts).toHaveLength(0);
+    unmount();
+    expect(ctx.closed).toBe(false);
+  });
+
+  it('with a holder, Pause and Resume reuse the holder context and resume it', () => {
+    const ctx = new FakeAudioContext();
+    const create = vi.fn(() => ctx);
+    const audio = createAudioContextHolder(create);
+    const player = fakePlayer();
+    render(
+      <PlaybackControls score={score} partId="P1" createPlayer={() => player} audio={audio} />,
+    );
+    click('Play');
+    click('Pause');
+    click('Resume');
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(ctx.resumeCalls).toBe(2);
+    expect(contexts).toHaveLength(0);
+  });
+
+  it('with the real player, plays through the holder context and leaves it open on unmount', () => {
+    const ctx = new FakeAudioContext();
+    const audio = createAudioContextHolder(() => ctx);
+    const { unmount } = render(<PlaybackControls score={score} partId="P1" audio={audio} />);
+    expect(audio.peek()).toBeUndefined();
+    click('Play');
+    expect(audio.peek()).toBe(ctx);
+    expect(ctx.oscillators.length).toBeGreaterThan(0);
+    expect(contexts).toHaveLength(0);
+    unmount();
+    expect(ctx.closed).toBe(false);
+  });
+
+  it('without a holder it still creates its own context on Play and closes it on unmount', () => {
+    const { unmount } = render(
+      <PlaybackControls score={score} partId="P1" createPlayer={() => fakePlayer()} />,
+    );
+    expect(contexts).toHaveLength(0);
+    click('Play');
+    expect(contexts).toHaveLength(1);
+    unmount();
+    expect(contexts[0].closed).toBe(true);
   });
 });
