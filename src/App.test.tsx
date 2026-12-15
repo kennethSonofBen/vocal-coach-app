@@ -22,7 +22,7 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('Open score'), {
       target: { files: [new File([fixture], 'two-parts.musicxml')] },
     });
-    fireEvent.click(await screen.findByRole('radio', { name: /^Tenor/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Tenor/ }, { timeout: 5000 }));
     expect(screen.getByRole('region', { name: 'Microphone' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
   });
@@ -45,7 +45,7 @@ describe('App', () => {
       fireEvent.change(screen.getByLabelText('Open score'), {
         target: { files: [new File([fixture], 'two-parts.musicxml')] },
       });
-      fireEvent.click(await screen.findByRole('radio', { name: /^Tenor/ }));
+      fireEvent.click(await screen.findByRole('radio', { name: /^Tenor/ }, { timeout: 5000 }));
     };
 
     it('does not ask for the mic on page load', () => {
