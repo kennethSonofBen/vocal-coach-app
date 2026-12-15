@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { describePitch } from '../../audio/notes.ts';
 import { tuningMeter } from '../../components/meters.ts';
 import { formatPitch, type PitchText } from './formatPitch.ts';
@@ -8,6 +8,8 @@ export interface PitchPanelProps {
   stream: MediaStream;
   audio: UsePitchOptions['audio'];
   onReading?: (reading: PitchReading | null) => void;
+  /** Rendered last in the section, after the tuning meter (the pitch lane, VC-022). */
+  children?: ReactNode;
 }
 
 /** The shown text plus the parts the big note and the tuning meter need. */
@@ -25,7 +27,7 @@ function pitchView(hz: number): PitchView {
 }
 
 /** Live note name, cents and frequency of the mic. Re-renders only when the text changes. */
-export function PitchPanel({ stream, audio, onReading }: PitchPanelProps) {
+export function PitchPanel({ stream, audio, onReading, children }: PitchPanelProps) {
   const [text, setText] = useState<PitchView | null>(null);
   // Last text set, compared outside React so an unchanged reading causes no state update at all.
   const shownRef = useRef<PitchView | null>(null);
@@ -72,6 +74,7 @@ export function PitchPanel({ stream, audio, onReading }: PitchPanelProps) {
           <span>Sharp</span>
         </div>
       </div>
+      {children}
     </section>
   );
 }

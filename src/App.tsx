@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createAudioContextHolder } from './audio/audioContext.ts';
 import { mixTracks } from './audio/mixPlayer.ts';
 import type { RunResult } from './audio/scoring.ts';
 import { buildTempoMap } from './audio/tempoMap.ts';
+import { PitchLane } from './features/lane/PitchLane.tsx';
 import { MicrophonePanel } from './features/microphone/MicrophonePanel.tsx';
 import { useMicrophone } from './features/microphone/useMicrophone.ts';
 import { PitchPanel } from './features/pitch/PitchPanel.tsx';
@@ -98,6 +99,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
    * cannot advance the new selection, then the stage starts over. */
   const changeSelection = (next: ScoreSelection | undefined) => {
     scoring.flush();
+    scoring.clearLane();
     setProgress(initialProgress());
     setSelection(next);
   };
@@ -113,6 +115,21 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
 
   const micOn = mic.status === 'on' && !!mic.stream;
   const selectedPart = selection?.score.parts.find((p) => p.id === selection.partId);
+  const laneNotes = useMemo(() => (selection ? selectedNotes(selection) : []), [selection]);
+  const getContextTime = useCallback(() => audio.peek()?.currentTime, [audio]);
+  const lane = selection && selectedPart && (
+    <PitchLane
+      controller={scoring}
+      notes={laneNotes}
+      measures={selection.score.measures}
+      partLabel={
+        selection.voice !== undefined
+          ? `${selectedPart.name} voice ${selection.voice}`
+          : selectedPart.name
+      }
+      getContextTime={getContextTime}
+    />
+  );
 
   return (
     <>
@@ -142,10 +159,13 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
           <div className="practice">
             <div className="practice__main">
               {micOn && mic.stream ? (
-                <PitchPanel stream={mic.stream} audio={audio} onReading={handleReading} />
+                <PitchPanel stream={mic.stream} audio={audio} onReading={handleReading}>
+                  {lane}
+                </PitchPanel>
               ) : (
                 <div className="card placeholder">
                   <p>Your pitch shows here while the mic listens.</p>
+                  {lane}
                 </div>
               )}
             </div>
@@ -176,7 +196,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                 onRunStart={(player, fromQuarter, rate, toQuarter) =>
                   scoring.startRun({
                     player,
-                    notes: selectedNotes(selection),
+                    notes: laneNotes,
                     map: buildTempoMap(selection.score.tempos),
                     rate,
                     fromQuarter,

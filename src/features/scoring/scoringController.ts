@@ -1,5 +1,7 @@
 // Connects mic readings and the part player to a run scorer, outside React. The panel reads it
 // with useSyncExternalStore, so only it re-renders, and only when the shown values change.
+import type { TracePoint } from '../../audio/lane.ts';
+import { frequencyToMidi } from '../../audio/notes.ts';
 import type { PartPlayer } from '../../audio/partPlayer.ts';
 import {
   buildTargets,
@@ -8,6 +10,7 @@ import {
   type LatencyInputs,
   type RunResult,
   type RunScorer,
+  type ScoringTarget,
 } from '../../audio/scoring.ts';
 import type { TempoMap } from '../../audio/tempoMap.ts';
 import type { Note } from '../../score/types.ts';
@@ -34,6 +37,18 @@ export interface StartRunOptions {
   toQuarter?: number;
 }
 
+/** What the pitch lane (VC-022) draws for the current or last run. Kept outside the snapshot,
+ * so the scoring panel does not re-render per reading. */
+export interface LaneData {
+  targets: ScoringTarget[];
+  /** Target index → hit. */
+  judgements: ReadonlyMap<number, boolean>;
+  /** Sung pitch, oldest first, at most 16 quarters behind the newest point. */
+  trace: TracePoint[];
+  fromQuarter: number;
+  running: boolean;
+}
+
 export interface ScoringControllerOptions {
   /** Context latencies and analysis window, read at each reading. */
   getLatencyInputs: () => Omit<LatencyInputs, 'userOffsetMs'>;
@@ -52,12 +67,25 @@ export interface ScoringController {
   flush(): void;
   subscribe(listener: () => void): () => void;
   getSnapshot(): ScoringSnapshot;
+  /** Lane data of the current or last run; undefined before the first run and after
+   * `clearLane`. The same object is returned for one run (its contents change). */
+  getLane(): LaneData | undefined;
+  /** The playhead: the running run's player position, with no latency correction. */
+  positionAtTime(contextTime: number): number | undefined;
+  clearLane(): void;
 }
 
 interface Run {
   player: Pick<PartPlayer, 'positionAtTime'>;
   scorer: RunScorer;
 }
+
+interface MutableLane extends LaneData {
+  judgements: Map<number, boolean>;
+}
+
+/** Trace points further behind the newest one are dropped. */
+export const TRACE_KEEP_QUARTERS = 16;
 
 /** Extra time after the latency before a naturally ended run finishes. */
 export const RUN_END_MARGIN_SEC = 0.1;
@@ -83,6 +111,7 @@ export function createScoringController({
   /** Set while a naturally ended run waits for its grace period. */
   let pendingTimer: ReturnType<typeof setTimeout> | undefined;
   let snapshot = INITIAL;
+  let lane: MutableLane | undefined;
   const listeners = new Set<() => void>();
 
   const update = (next: ScoringSnapshot) => {
@@ -100,6 +129,10 @@ export function createScoringController({
     if (!run) return;
     const result = run.scorer.finish(completed);
     run = undefined;
+    if (lane) {
+      for (const j of result.judgements) lane.judgements.set(j.targetIndex, j.hit);
+      lane.running = false;
+    }
     update({
       hits: result.hits,
       judged: result.scorable,
@@ -119,16 +152,25 @@ export function createScoringController({
       flush();
       const targets = buildTargets(notes, map, { rate, fromQuarter, toQuarter });
       run = { player, scorer: createRunScorer(targets) };
+      lane = { targets, judgements: new Map(), trace: [], fromQuarter, running: true };
       update({ hits: 0, judged: 0, running: true });
     },
     addReading(reading, contextTime) {
       if (!run) return;
       const quarter = run.player.positionAtTime(contextTime - currentLatency());
       if (quarter === undefined) return;
+      if (lane) {
+        lane.trace.push({ quarter, midi: reading ? frequencyToMidi(reading.frequency) : null });
+        const oldest = quarter - TRACE_KEEP_QUARTERS;
+        if (lane.trace.some((p) => p.quarter < oldest)) {
+          lane.trace = lane.trace.filter((p) => p.quarter >= oldest);
+        }
+      }
       const judgements = run.scorer.add(quarter, reading?.frequency ?? null);
       const live = run.scorer.live();
       let { hits, judged, last } = snapshot;
       for (const judgement of judgements) {
+        lane?.judgements.set(judgement.targetIndex, judgement.hit);
         judged++;
         if (judgement.hit) hits++;
         last = judgement.hit ? 'hit' : 'miss';
@@ -164,5 +206,10 @@ export function createScoringController({
       return () => listeners.delete(listener);
     },
     getSnapshot: () => snapshot,
+    getLane: () => lane,
+    positionAtTime: (contextTime) => run?.player.positionAtTime(contextTime),
+    clearLane() {
+      lane = undefined;
+    },
   };
 }

@@ -1,5 +1,4 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 import { stubAnimationFrames } from './test/animationFrames.ts';
@@ -10,6 +9,32 @@ import fixture from './score/fixtures/two-parts.musicxml?raw';
 import fourA4 from '../e2e/fixtures/four-a4.musicxml?raw';
 import twoVoices from '../e2e/fixtures/two-voices.musicxml?raw';
 import satb from '../e2e/fixtures/satb-two-staves.musicxml?raw';
+
+/**
+ * Renders of the Scoring and Pitch panels only (VC-011 re-render test). An App-wide <Profiler>
+ * would also count the pitch lane (VC-022), which re-renders once per frame by design.
+ */
+const panelRenders = vi.hoisted(() => ({ count: 0 }));
+vi.mock('./features/scoring/ScoringPanel.tsx', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./features/scoring/ScoringPanel.tsx')>();
+  return {
+    ...original,
+    ScoringPanel: (props: Parameters<typeof original.ScoringPanel>[0]) => {
+      panelRenders.count++;
+      return original.ScoringPanel(props);
+    },
+  };
+});
+vi.mock('./features/pitch/PitchPanel.tsx', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./features/pitch/PitchPanel.tsx')>();
+  return {
+    ...original,
+    PitchPanel: (props: Parameters<typeof original.PitchPanel>[0]) => {
+      panelRenders.count++;
+      return original.PitchPanel(props);
+    },
+  };
+});
 
 /**
  * Turns the mic on and waits until pitch analysis runs. `findBy*` polls outside `act`, so the
@@ -214,14 +239,8 @@ describe('App', () => {
       const frames = stubAnimationFrames();
       const ctx = new FakeAudioContext();
       ctx.outputLatency = 0.02;
-      let renders = 0;
       render(
-        <Profiler id="app" onRender={() => renders++}>
-          <App
-            createAudioContext={() => ctx as unknown as AudioContext}
-            onRunResult={onRunResult}
-          />
-        </Profiler>,
+        <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
       );
       await turnMicOn(ctx);
       fireEvent.change(screen.getByLabelText('Open score'), {
@@ -229,7 +248,7 @@ describe('App', () => {
       });
       await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
       ctx.analysers[0].signal = sine(440, ctx.sampleRate);
-      return { ctx, frames, onRunResult, renderCount: () => renders };
+      return { ctx, frames, onRunResult, renderCount: () => panelRenders.count };
     };
 
     it('shows the Scoring section in the practice side column', async () => {

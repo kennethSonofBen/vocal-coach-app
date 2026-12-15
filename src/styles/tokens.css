@@ -17,6 +17,13 @@
   --pitch-text: #8fd6ff;
   --miss: #e0663a;
 
+  /* Pitch lane (VC-022). */
+  --lane-bg: #12162a;
+  --lane-hit: #1f4a66;
+  --lane-hit-now: #2d6a91;
+  --lane-miss: #5a3324;
+  --lane-barline: #2a3150;
+
   --font-body: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-heading: 'Space Grotesk', Inter, system-ui, sans-serif;
 
