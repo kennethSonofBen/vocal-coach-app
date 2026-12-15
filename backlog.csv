@@ -2,7 +2,7 @@ id,title,status,priority,owner,spec,est_tokens,actual_tokens,notes
 VC-006,Project skeleton and npm run check,done,P1,,docs/specs/VC-006.md,150,141,"Vite + React + TS strict, ESLint/Prettier, Vitest, Playwright; npm run check = lint + typecheck + unit tests"
 VC-007,Load MusicXML and list parts,done,P1,,docs/specs/VC-007.md,175,185,"Import .musicxml/.mxl, parse notes per part (pitch, duration, bar, lyrics), let user pick their part"
 VC-008,Play a selected part,done,P1,,docs/specs/VC-008.md,180,224,"Synthesize one part with Web Audio, with tempo control"
-VC-009,Mic permission and headphones prompt,idea,P1,planner,,,,"Ask for mic access, handle allow/deny/unsupported, tell user to wear headphones"
+VC-009,Mic permission and headphones prompt,review,P1,reviewer,docs/specs/VC-009.md,115,,"Ask for mic access, handle allow/deny/unsupported, tell user to wear headphones"
 VC-010,Live pitch detection,idea,P1,,,,,"Pure TS pitch detector, tested with generated sine waves"
 VC-011,Score singing against expected notes,idea,P1,,,,,"Compare sung pitch to the note playing now; hit = within ±50 cents for most of the note, allowing for latency and onset settling"
 VC-012,Mix in other parts,idea,P2,,,,,"Play all parts together with per-part volume"
