@@ -58,6 +58,22 @@ test('a saved scan survives a reload and is reused without the service', async (
   expect(failing.requests).toBe(0);
 });
 
+/** The number of scans in the app's IndexedDB store, read in the page. */
+const savedScanCount = () =>
+  new Promise<number>((resolve, reject) => {
+    const open = indexedDB.open('vocal-coach');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const count = db.transaction('scans').objectStore('scans').count();
+      count.onsuccess = () => {
+        resolve(count.result);
+        db.close();
+      };
+      count.onerror = () => reject(count.error);
+    };
+  });
+
 // VC-020 acceptance extras: the real IndexedDB adapter in Chromium (the unit tests only cover
 // the memory store and a failing fake), and Remove persisting across a reload.
 
@@ -70,6 +86,9 @@ test('Remove persists across a reload, and the same PNG then goes to the service
   await expect(page.getByRole('heading', { name: 'Recent scans' })).toHaveCount(0);
   // The loaded score stays.
   await expect(page.getByRole('heading', { name: 'Two Parts' })).toBeVisible();
+  // The list hides at once, but the IndexedDB delete commits a moment later. Reloading before
+  // it commits aborts it, so wait until the store is empty.
+  await expect.poll(() => page.evaluate(savedScanCount)).toBe(0);
 
   await page.reload();
   await page.unroute('http://omr.invalid/convert');
