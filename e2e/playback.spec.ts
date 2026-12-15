@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 interface Recorded {
   frequency: number;
+  /** Oscillator waveform when start() was called. */
+  type: string;
   /** AudioContext time passed to start(). */
   when: number;
   /** performance.now() when start() was called. */
@@ -21,6 +23,7 @@ function spyOnOscillators() {
   const original = proto.createOscillator;
   proto.createOscillator = function (this: unknown) {
     const osc = original.call(this) as {
+      type: string;
       frequency: { value: number };
       start(when?: number): void;
     };
@@ -28,6 +31,7 @@ function spyOnOscillators() {
     osc.start = (when = 0) => {
       g.__oscillators.push({
         frequency: osc.frequency.value,
+        type: osc.type,
         when,
         calledAt: g.performance.now(),
       });
@@ -41,21 +45,33 @@ const recorded = (page: Page) =>
   page.evaluate(() => (globalThis as unknown as { __oscillators: Recorded[] }).__oscillators);
 
 const near = (values: number[], target: number) => values.some((f) => Math.abs(f - target) < 0.5);
+const nearOfType = (oscs: Recorded[], target: number, type: string) =>
+  near(
+    oscs.filter((o) => o.type === type).map((o) => o.frequency),
+    target,
+  );
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(spyOnOscillators);
   await page.goto('/');
   await page.getByLabel('Open score').setInputFiles('src/score/fixtures/two-parts.musicxml');
-  await page.getByRole('radio', { name: /^Tenor/ }).check();
+  const tenor = page.getByRole('radio', { name: /^Tenor/ });
+  await expect(tenor).toBeVisible({ timeout: 5000 }); // score loaded
+  await tenor.check();
 });
 
-test('plays the Tenor part and ends by itself', async ({ page }) => {
+test('plays the Tenor part mixed with the Soprano and ends by itself', async ({ page }) => {
+  const mix = page.getByRole('group', { name: 'Mix' });
+  await expect(mix.getByRole('slider', { name: 'My part' })).toHaveValue('100');
+  await expect(mix.getByRole('slider', { name: 'Soprano', exact: true })).toHaveValue('50');
+  await expect(mix).toContainText(/Soprano\s*50%/);
+  await expect(mix).toContainText('Use headphones so the microphone hears only you.');
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   await expect(page.getByText(/^Bar [01]$/)).toBeVisible();
-  const frequencies = (await recorded(page)).map((o) => o.frequency);
-  expect(near(frequencies, 196.0)).toBe(true); // G3, first Tenor note
-  expect(near(frequencies, 392.0)).toBe(false); // G4, Soprano only
+  const oscs = await recorded(page);
+  expect(nearOfType(oscs, 196.0, 'sawtooth')).toBe(true); // G3, first Tenor note (my part)
+  expect(nearOfType(oscs, 392.0, 'triangle')).toBe(true); // G4, Soprano accompaniment
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 15_000 });
 });
 

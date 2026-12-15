@@ -307,7 +307,11 @@ describe('AC selection fix: changing part or score while playing stops the old p
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
     const ctx = contexts[0];
-    const tenor = ctx.noteOscillators().map((o) => o.frequency.value);
+    // VC-012: the Tenor plays in the voice tone, the Soprano as triangle accompaniment.
+    const tenor = ctx
+      .noteOscillators()
+      .filter((o) => o.type === 'sawtooth')
+      .map((o) => o.frequency.value);
     expect(tenor.some((f) => Math.abs(f - 196) < 0.5)).toBe(true); // G3
     expect(tenor.some((f) => Math.abs(f - 392) < 0.5)).toBe(false); // G4, Soprano only
     ctx.advance(1);

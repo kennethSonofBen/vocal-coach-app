@@ -18,6 +18,13 @@ export class FakeAudioParam {
     this.events.push({ kind: 'ramp', value, time });
     return this;
   }
+  /** Removes every event at or after `time`, like `AudioParam.cancelScheduledValues`. */
+  cancelScheduledValues(time: number) {
+    const kept = this.events.filter((e) => e.time < time);
+    this.events.length = 0;
+    this.events.push(...kept);
+    return this;
+  }
   /** Value at `time` following the recorded events (linear ramps), starting from `value`. */
   valueAt(time: number): number {
     let current = this.value;

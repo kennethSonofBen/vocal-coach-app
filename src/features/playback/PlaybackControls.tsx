@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AudioContextHolder, Closable } from '../../audio/audioContext.ts';
 import {
-  createPartPlayer,
-  type AudioContextLike,
-  type PartPlayer,
-} from '../../audio/partPlayer.ts';
+  createMixPlayer,
+  MINE_TRACK_ID,
+  mixTracks,
+  type MixPlayer,
+  type MixPlayerOptions,
+} from '../../audio/mixPlayer.ts';
+import type { AudioContextLike } from '../../audio/partPlayer.ts';
 import { measureIndexAt } from '../../audio/playbackClock.ts';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
 import type { Score } from '../../score/types.ts';
@@ -15,7 +18,8 @@ export type CreatePlayer = (
   score: Score,
   partId: string,
   voice?: string,
-) => PartPlayer;
+  options?: MixPlayerOptions,
+) => MixPlayer;
 
 export interface PlaybackControlsProps {
   score: Score;
@@ -28,7 +32,7 @@ export interface PlaybackControlsProps {
    * create their own context and close it on unmount. */
   audio?: AudioContextHolder<AudioContextLike & Closable>;
   /** A run starts: Play from stopped. Pause/Resume and tempo changes stay in the same run. */
-  onRunStart?: (player: PartPlayer, fromQuarter: number, rate: number) => void;
+  onRunStart?: (player: MixPlayer, fromQuarter: number, rate: number) => void;
   /** A run ends: `true` when the part played to its end; `false` on Stop, part or voice change or unmount. */
   onRunEnd?: (completed: boolean) => void;
 }
@@ -38,18 +42,28 @@ type Status = 'stopped' | 'playing' | 'paused';
 const MIN_TEMPO_PERCENT = 50;
 const MAX_TEMPO_PERCENT = 100;
 const TEMPO_STEP_PERCENT = 5;
+const VOLUME_STEP_PERCENT = 5;
+const MINE_DEFAULT_PERCENT = 100;
+const ACCOMPANIMENT_DEFAULT_PERCENT = 50;
+
+/** Slider value of a track: the moved value, or the default. */
+function volumeOf(volumes: Record<string, number>, id: string): number {
+  return (
+    volumes[id] ?? (id === MINE_TRACK_ID ? MINE_DEFAULT_PERCENT : ACCOMPANIMENT_DEFAULT_PERCENT)
+  );
+}
 
 /** Printed number of the measure at `quarter`. */
 function barAt(score: Score, quarter: number): string | undefined {
   return score.measures[measureIndexAt(score.measures, quarter)]?.number;
 }
 
-/** Play/Pause/Resume, Stop and a tempo slider for the selected part. */
+/** Play/Pause/Resume, Stop, a tempo slider and a volume slider per mix track. */
 export function PlaybackControls({
   score,
   partId,
   voice,
-  createPlayer = createPartPlayer,
+  createPlayer = createMixPlayer,
   audio,
   onRunStart,
   onRunEnd,
@@ -58,9 +72,11 @@ export function PlaybackControls({
   const [bar, setBar] = useState<string>();
   const [tempoPercent, setTempoPercent] = useState(MAX_TEMPO_PERCENT);
   const [shown, setShown] = useState({ score, partId, voice });
+  // Volume percent per track id, only for sliders the user moved.
+  const [volumes, setVolumes] = useState<Record<string, number>>({});
   // Only a context the controls created themselves (no `audio` holder) is kept and closed here.
   const ctxRef = useRef<(AudioContextLike & Closable) | undefined>(undefined);
-  const playerRef = useRef<PartPlayer | undefined>(undefined);
+  const playerRef = useRef<MixPlayer | undefined>(undefined);
   const runningRef = useRef(false);
   const onRunEndRef = useRef(onRunEnd);
   useEffect(() => {
@@ -72,6 +88,7 @@ export function PlaybackControls({
     setShown({ score, partId, voice });
     setStatus('stopped');
     setBar(undefined);
+    setVolumes({});
   }
 
   useEffect(() => {
@@ -118,11 +135,17 @@ export function PlaybackControls({
     onRunEnd?.(completed);
   };
 
-  const getPlayer = (): PartPlayer => {
+  const getPlayer = (): MixPlayer => {
     if (playerRef.current) return playerRef.current;
     const ctx = getContext();
-    const player =
-      voice === undefined
+    const moved = Object.entries(volumes);
+    const options: MixPlayerOptions | undefined =
+      moved.length > 0
+        ? { gains: Object.fromEntries(moved.map(([id, percent]) => [id, percent / 100])) }
+        : undefined;
+    const player = options
+      ? createPlayer(ctx, score, partId, voice, options)
+      : voice === undefined
         ? createPlayer(ctx, score, partId)
         : createPlayer(ctx, score, partId, voice);
     player.setRate(rate);
@@ -168,6 +191,12 @@ export function PlaybackControls({
     playerRef.current?.setRate(percent / 100);
   };
 
+  const handleVolume = (id: string, percent: number) => {
+    setVolumes((current) => ({ ...current, [id]: percent }));
+    playerRef.current?.setTrackGain(id, percent / 100);
+  };
+
+  const tracks = mixTracks(score, partId, voice);
   const label = status === 'playing' ? 'Pause' : status === 'paused' ? 'Resume' : 'Play';
 
   return (
@@ -191,6 +220,29 @@ export function PlaybackControls({
       </label>
       <p>{`Tempo: ${tempoPercent}% (${bpm} BPM)`}</p>
       {status !== 'stopped' && bar !== undefined && <p>{`Bar ${bar}`}</p>}
+      <fieldset>
+        <legend>Mix</legend>
+        {tracks.map((track) => {
+          const percent = volumeOf(volumes, track.id);
+          return (
+            <div key={track.id}>
+              <label>
+                {track.mine ? 'My part' : track.label}{' '}
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={VOLUME_STEP_PERCENT}
+                  value={percent}
+                  onChange={(e) => handleVolume(track.id, Number(e.target.value))}
+                />
+              </label>{' '}
+              <span>{`${percent}%`}</span>
+            </div>
+          );
+        })}
+        <p>Use headphones so the microphone hears only you.</p>
+      </fieldset>
     </section>
   );
 }

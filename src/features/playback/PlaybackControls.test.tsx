@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LEAD_SEC, type PartPlayer } from '../../audio/partPlayer.ts';
+import type { MixPlayer } from '../../audio/mixPlayer.ts';
+import { LEAD_SEC } from '../../audio/partPlayer.ts';
 import type { Note, Score } from '../../score/types.ts';
 import { FakeAudioContext } from '../../test/fakeAudioContext.ts';
 import { createAudioContextHolder } from '../../audio/audioContext.ts';
@@ -49,8 +50,12 @@ function fakePlayer() {
     isPlaying: () => false,
     isPaused: () => false,
     onEnded: undefined as (() => void) | undefined,
+    tracks: () => [],
+    setTrackGain: vi.fn(),
+    getTrackGain: () => undefined,
+    setAccompanimentGain: () => {},
     moveTo: (q: number) => (position = q),
-  } satisfies PartPlayer & { moveTo(q: number): void; calls: string[] };
+  } satisfies MixPlayer & { moveTo(q: number): void; calls: string[] };
   return player;
 }
 
@@ -681,5 +686,58 @@ describe('VC-017 AC controls: extra cases', () => {
       <PlaybackControls score={choir} partId="C" voice="1" createPlayer={() => fakePlayer()} />,
     );
     expect(button('Play')).toBeInTheDocument();
+  });
+});
+
+describe('VC-012: Mix sliders', () => {
+  const slider = (name: string) => screen.getByRole('slider', { name });
+
+  it('shows one slider per track with defaults, and the headphones hint', () => {
+    renderWith(fakePlayer());
+    const group = screen.getByRole('group', { name: 'Mix' });
+    expect(group).toBeInTheDocument();
+    expect(slider('My part')).toHaveValue('100');
+    expect(slider('Bass')).toHaveValue('50');
+    expect(slider('Bass')).toHaveAttribute('step', '5');
+    expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.getByText('50%')).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: 'Empty' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Use headphones so the microphone hears only you.'),
+    ).toBeInTheDocument();
+  });
+
+  it('a single-part score shows only My part', () => {
+    renderWith(fakePlayer(), { ...score, parts: [score.parts[0]] });
+    const group = screen.getByRole('group', { name: 'Mix' });
+    expect(within(group).getAllByRole('slider')).toEqual([slider('My part')]);
+  });
+
+  it('a move while playing calls setTrackGain', () => {
+    const player = fakePlayer();
+    renderWith(player);
+    click('Play');
+    fireEvent.change(slider('Bass'), { target: { value: '25' } });
+    expect(player.setTrackGain).toHaveBeenLastCalledWith('P2', 0.25);
+    expect(screen.getByText('25%')).toBeInTheDocument();
+  });
+
+  it('a move before the first Play is passed as options.gains', () => {
+    const factory = vi.fn(() => fakePlayer());
+    render(<PlaybackControls score={score} partId="P1" createPlayer={factory} />);
+    fireEvent.change(slider('Bass'), { target: { value: '0' } });
+    click('Play');
+    expect(factory).toHaveBeenCalledWith(expect.anything(), score, 'P1', undefined, {
+      gains: { P2: 0 },
+    });
+  });
+
+  it('a part change resets the sliders to the defaults', () => {
+    const player = fakePlayer();
+    const { rerender } = renderWith(player);
+    fireEvent.change(slider('My part'), { target: { value: '40' } });
+    rerender(<PlaybackControls score={score} partId="P2" createPlayer={() => player} />);
+    expect(slider('My part')).toHaveValue('100');
+    expect(slider('Tenor')).toHaveValue('50');
   });
 });
