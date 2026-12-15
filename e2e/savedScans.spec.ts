@@ -57,3 +57,85 @@ test('a saved scan survives a reload and is reused without the service', async (
   await expect(page.getByText('Opened your saved scan of this file.')).toBeVisible();
   expect(failing.requests).toBe(0);
 });
+
+// VC-020 acceptance extras: the real IndexedDB adapter in Chromium (the unit tests only cover
+// the memory store and a failing fake), and Remove persisting across a reload.
+
+test('Remove persists across a reload, and the same PNG then goes to the service again', async ({
+  page,
+}) => {
+  await routeOmr(page);
+  await scanTinyPage(page);
+  await page.getByRole('button', { name: 'Remove tiny-page' }).click();
+  await expect(page.getByRole('heading', { name: 'Recent scans' })).toHaveCount(0);
+  // The loaded score stays.
+  await expect(page.getByRole('heading', { name: 'Two Parts' })).toBeVisible();
+
+  await page.reload();
+  await page.unroute('http://omr.invalid/convert');
+  const counter = await routeOmr(page);
+  await expect(page.getByLabel('Scan sheet music')).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'Recent scans' })).toHaveCount(0);
+  await scanTinyPage(page);
+  expect(counter.requests).toBe(1);
+  await expect(page.getByText('Opened your saved scan of this file.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open tiny-page' })).toBeVisible();
+});
+
+test('the IndexedDB store follows the store contract in Chromium', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    // Loaded from the Vite dev server, so this is the app's own module.
+    const path = '/src/score/scanStore.ts';
+    // Minimal local types: the e2e project has no DOM lib, so the module's own types can't be used.
+    interface Info {
+      id: string;
+      savedAt: number;
+    }
+    interface Store {
+      list(): Promise<Info[]>;
+      get(id: string): Promise<(Info & { bytes: ArrayBuffer }) | undefined>;
+      put(scan: Info & { name: string; bytes: ArrayBuffer }): Promise<void>;
+      remove(id: string): Promise<void>;
+    }
+    const { openIndexedDbScanStore } = (await import(/* @vite-ignore */ path)) as {
+      openIndexedDbScanStore: (factory: unknown) => Store | null;
+    };
+    const store = openIndexedDbScanStore((globalThis as { indexedDB?: unknown }).indexedDB)!;
+    const scan = (id: string, savedAt: number, bytes = [1, 2, 3]) => ({
+      id,
+      name: `name-${id}`,
+      savedAt,
+      bytes: new Uint8Array(bytes).buffer,
+    });
+    for (let i = 0; i < 10; i++) await store.put(scan(`s${i}`, 100 + i));
+    const afterTen = (await store.list()).map((info) => info.id);
+    await store.put(scan('s11', 500));
+    const afterEleven = await store.list();
+    await store.put(scan('s5', 900, [9, 8, 7]));
+    const afterReplace = await store.list();
+    const got = await store.get('s5');
+    await store.remove('unknown');
+    await store.remove('s5');
+    const afterRemove = (await store.list()).map((info) => info.id);
+    return {
+      afterTen,
+      afterEleven: afterEleven.map((info) => info.id),
+      elevenHasBytes: afterEleven.some((info) => 'bytes' in info),
+      afterReplace: afterReplace.map((info) => [info.id, info.savedAt]),
+      gotBytes: got ? Array.from(new Uint8Array(got.bytes)) : null,
+      missing: (await store.get('s0')) === undefined,
+      afterRemove,
+    };
+  });
+  expect(result.afterTen).toHaveLength(10);
+  expect(result.afterEleven).toHaveLength(10);
+  expect(result.afterEleven[0]).toBe('s11');
+  expect(result.afterEleven).not.toContain('s0');
+  expect(result.elevenHasBytes).toBe(false);
+  expect(result.afterReplace).toHaveLength(10);
+  expect(result.afterReplace[0]).toEqual(['s5', 900]);
+  expect(result.gotBytes).toEqual([9, 8, 7]);
+  expect(result.missing).toBe(true);
+  expect(result.afterRemove).toHaveLength(9);
+  expect(result.afterRemove).not.toContain('s5');
+});
