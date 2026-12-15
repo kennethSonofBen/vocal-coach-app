@@ -4,6 +4,7 @@ import { mixTracks } from './audio/mixPlayer.ts';
 import type { RunResult } from './audio/scoring.ts';
 import { buildTempoMap } from './audio/tempoMap.ts';
 import { PitchLane } from './features/lane/PitchLane.tsx';
+import { Lyrics } from './features/lyrics/Lyrics.tsx';
 import { MicrophonePanel } from './features/microphone/MicrophonePanel.tsx';
 import { useMicrophone } from './features/microphone/useMicrophone.ts';
 import { PitchPanel } from './features/pitch/PitchPanel.tsx';
@@ -18,6 +19,7 @@ import { ProgressionPanel } from './features/progression/ProgressionPanel.tsx';
 import { ScorePicker } from './features/score/ScorePicker.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
+import { lyricLines, lyricSyllables } from './score/lyrics.ts';
 import type { Score } from './score/types.ts';
 import { selectNotes } from './score/voices.ts';
 
@@ -117,6 +119,11 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   const selectedPart = selection?.score.parts.find((p) => p.id === selection.partId);
   const laneNotes = useMemo(() => (selection ? selectedNotes(selection) : []), [selection]);
   const getContextTime = useCallback(() => audio.peek()?.currentTime, [audio]);
+  const syllables = useMemo(
+    () => (selection ? lyricSyllables(laneNotes, selection.score.measures) : []),
+    [laneNotes, selection],
+  );
+  const lines = useMemo(() => lyricLines(syllables), [syllables]);
   const lane = selection && selectedPart && (
     <PitchLane
       controller={scoring}
@@ -128,7 +135,16 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
           : selectedPart.name
       }
       getContextTime={getContextTime}
-    />
+    >
+      {syllables.length > 0 && (
+        <Lyrics
+          controller={scoring}
+          syllables={syllables}
+          lines={lines}
+          getContextTime={getContextTime}
+        />
+      )}
+    </PitchLane>
   );
 
   return (

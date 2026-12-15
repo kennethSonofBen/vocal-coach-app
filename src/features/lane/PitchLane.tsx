@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   BAR_LABEL_Y,
   barLines,
@@ -27,6 +27,8 @@ export interface PitchLaneProps {
   /** e.g. "Voice" or "Choir voice 2". */
   partLabel: string;
   getContextTime: () => number | undefined;
+  /** Shown between the lane and its legend (the lyrics, VC-027). */
+  children?: ReactNode;
 }
 
 const BAR_HEIGHT = 20;
@@ -52,6 +54,7 @@ export function PitchLane({
   measures,
   partLabel,
   getContextTime,
+  children,
 }: PitchLaneProps) {
   const { running } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [mode] = useState<LaneMode>(() => (reducedMotion() ? 'page' : 'scroll'));
@@ -199,6 +202,7 @@ export function PitchLane({
           ))}
         </div>
       </div>
+      {children}
       <ul className="pitch-lane__legend">
         <li>
           <span className="pitch-lane__swatch" data-kind="hit" aria-hidden="true" />
