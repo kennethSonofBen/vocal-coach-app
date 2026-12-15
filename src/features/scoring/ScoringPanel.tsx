@@ -4,6 +4,8 @@ import type { ScoringController } from './scoringController.ts';
 
 export interface ScoringPanelProps {
   controller: Pick<ScoringController, 'subscribe' | 'getSnapshot'>;
+  /** The latency adjustment held by the parent; the input starts from it (default 0). */
+  userOffsetMs?: number;
   /** Called with the latency adjustment in ms whenever the input changes. */
   onUserOffsetMsChange?: (ms: number) => void;
 }
@@ -20,9 +22,14 @@ function summaryText(result: RunResult): string {
 }
 
 /** Live hit/miss feedback while a part plays, and a summary after each run. */
-export function ScoringPanel({ controller, onUserOffsetMsChange }: ScoringPanelProps) {
+export function ScoringPanel({
+  controller,
+  userOffsetMs = 0,
+  onUserOffsetMsChange,
+}: ScoringPanelProps) {
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const [offset, setOffset] = useState('0');
+  // Local text, so partial input such as "-" can be typed.
+  const [offset, setOffset] = useState(() => String(userOffsetMs));
 
   const handleOffset = (value: string) => {
     setOffset(value);

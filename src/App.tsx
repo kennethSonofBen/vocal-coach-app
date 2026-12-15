@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createAudioContextHolder } from './audio/audioContext.ts';
+import { mixTracks } from './audio/mixPlayer.ts';
 import type { RunResult } from './audio/scoring.ts';
 import { buildTempoMap } from './audio/tempoMap.ts';
 import { MicrophonePanel } from './features/microphone/MicrophonePanel.tsx';
@@ -7,6 +8,12 @@ import { useMicrophone } from './features/microphone/useMicrophone.ts';
 import { PitchPanel } from './features/pitch/PitchPanel.tsx';
 import { analyserSize, type PitchReading } from './features/pitch/usePitch.ts';
 import { PlaybackControls } from './features/playback/PlaybackControls.tsx';
+import {
+  applyRun,
+  initialProgress,
+  PROGRESSION_STAGES,
+} from './features/progression/progression.ts';
+import { ProgressionPanel } from './features/progression/ProgressionPanel.tsx';
 import { ScorePicker } from './features/score/ScorePicker.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
@@ -42,11 +49,17 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   const [audio] = useState(() => createAudioContextHolder(createAudioContext));
   useEffect(() => () => audio.close(), [audio]);
 
-  // One scoring controller. The user offset and the result callback are read when used, so
-  // changing them needs no re-render and applies to the next reading / run end.
-  const [{ scoring, setUserOffsetMs, setOnRunResult }] = useState(() => {
-    let userOffsetMs = 0;
-    let runResult: AppProps['onRunResult'];
+  // The latency adjustment lives here, so it survives ScoringPanel remounts (VC-013).
+  const [userOffsetMs, setUserOffsetMs] = useState(0);
+  const [progressive, setProgressive] = useState(false);
+  const [progress, setProgress] = useState(initialProgress);
+
+  // One scoring controller for the app's lifetime. The user offset and the run-end handler are
+  // read when used (like refs), so changing them needs no new controller.
+  const [{ scoring, setLatest }] = useState(() => {
+    let latest: { userOffsetMs: number; onRunEnd?: (result: RunResult) => void } = {
+      userOffsetMs: 0,
+    };
     return {
       scoring: createScoringController({
         getLatencyInputs: () => {
@@ -58,18 +71,37 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
             analysisWindowSec: analyserSize(ctx.sampleRate) / ctx.sampleRate,
           };
         },
-        getUserOffsetMs: () => userOffsetMs,
-        onRunEnd: (result) => runResult?.(result),
+        getUserOffsetMs: () => latest.userOffsetMs,
+        onRunEnd: (result) => latest.onRunEnd?.(result),
       }),
-      setUserOffsetMs: (ms: number) => {
-        userOffsetMs = ms;
-      },
-      setOnRunResult: (callback: AppProps['onRunResult']) => {
-        runResult = callback;
+      setLatest: (next: typeof latest) => {
+        latest = next;
       },
     };
   });
-  useEffect(() => setOnRunResult(onRunResult), [setOnRunResult, onRunResult]);
+  useEffect(() => {
+    setLatest({
+      userOffsetMs,
+      onRunEnd: (result) => {
+        if (progressive) setProgress((p) => applyRun(p, result).progress);
+        onRunResult?.(result);
+      },
+    });
+  });
+
+  /** A new score, part or voice (or none): a pending run is finished first, so its result
+   * cannot advance the new selection, then the stage starts over. */
+  const changeSelection = (next: ScoreSelection | undefined) => {
+    scoring.flush();
+    setProgress(initialProgress());
+    setSelection(next);
+  };
+
+  const progressAvailable =
+    selection !== undefined &&
+    mixTracks(selection.score, selection.partId, selection.voice).length > 1;
+  const mixOverride =
+    progressive && progressAvailable ? PROGRESSION_STAGES[progress.stage] : undefined;
 
   const handleReading = (reading: PitchReading | null) => {
     // A null reading carries no time; it describes "now".
@@ -85,11 +117,18 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
         <PitchPanel stream={mic.stream} audio={audio} onReading={handleReading} />
       )}
       <ScorePicker
-        onSelect={(score, partId, voice) => setSelection({ score, partId, voice })}
-        onClear={() => setSelection(undefined)}
+        onSelect={(score, partId, voice) => changeSelection({ score, partId, voice })}
+        onClear={() => changeSelection(undefined)}
       />
       {selection && (
         <>
+          <ProgressionPanel
+            enabled={progressive}
+            available={progressAvailable}
+            progress={progress}
+            onToggle={setProgressive}
+            onReset={() => setProgress(initialProgress())}
+          />
           <PlaybackControls
             score={selection.score}
             partId={selection.partId}
@@ -105,8 +144,13 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
               })
             }
             onRunEnd={(completed) => scoring.endRun(completed)}
+            mixOverride={mixOverride}
           />
-          <ScoringPanel controller={scoring} onUserOffsetMsChange={setUserOffsetMs} />
+          <ScoringPanel
+            controller={scoring}
+            userOffsetMs={userOffsetMs}
+            onUserOffsetMsChange={setUserOffsetMs}
+          />
         </>
       )}
     </main>

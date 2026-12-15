@@ -277,6 +277,8 @@ export function createMixPlayer(
 
   let rate = 1;
   let anchor: PlaybackAnchor | undefined; // set while playing
+  // The anchor of a run that ended by itself, so late readings can still be mapped (VC-013).
+  let endedAnchor: PlaybackAnchor | undefined;
   let pausedQuarter: number | undefined; // set while paused
   let sounding: Sounding = { voices: [], nodes: [] };
   let draining: Sounding[] = []; // after a natural end, until the last release is over
@@ -305,12 +307,14 @@ export function createMixPlayer(
     sounding = { voices: [], nodes: [] };
     trackGains.clear();
     anchor = undefined;
+    endedAnchor = undefined;
   };
 
   /** Natural end: lets the last releases ring out, then disconnects. */
   const finish = () => {
     clearTimeout(endTimer);
     endTimer = undefined;
+    endedAnchor = anchor;
     anchor = undefined;
     pausedQuarter = undefined;
     trackGains.clear();
@@ -424,6 +428,7 @@ export function createMixPlayer(
       pausedQuarter = position;
     },
     stop() {
+      endedAnchor = undefined;
       if (!anchor && pausedQuarter === undefined && draining.length === 0) return;
       silence();
       pausedQuarter = undefined;
@@ -440,8 +445,10 @@ export function createMixPlayer(
     },
     positionQuarter: currentPosition,
     positionAtTime(contextTime) {
-      if (!anchor || contextTime < anchor.contextTime) return undefined;
-      const position = positionAt(anchor, map, contextTime);
+      // After a natural end, times from the finished run still map (until play/stop).
+      const from = anchor ?? endedAnchor;
+      if (!from || contextTime < from.contextTime) return undefined;
+      const position = positionAt(from, map, contextTime);
       return position > endQuarter ? undefined : position;
     },
     isPlaying: () => anchor !== undefined,

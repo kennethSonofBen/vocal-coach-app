@@ -291,3 +291,90 @@ describe('VC-012 AC controls: scoring unchanged', () => {
     expect(onRunStart).toHaveBeenCalledExactlyOnceWith(player, 0, 1);
   });
 });
+
+describe('VC-013 mixOverride', () => {
+  const stage = (minePercent: number, accompanimentPercent: number) => ({
+    minePercent,
+    accompanimentPercent,
+  });
+  const percentOf = (name: string) => (slider(name) as HTMLInputElement).value;
+
+  it('disables every slider and shows the override values', () => {
+    render(
+      <PlaybackControls
+        score={score}
+        partId="T"
+        voice="1"
+        createPlayer={fakePlayer}
+        mixOverride={stage(100, 25)}
+      />,
+    );
+    expect(sliderNames()).toEqual(['My part', 'Tenor, voice 2', 'Bass']);
+    for (const name of sliderNames()) expect(slider(name)).toBeDisabled();
+    expect([percentOf('My part'), percentOf('Tenor, voice 2'), percentOf('Bass')]).toEqual([
+      '100',
+      '25',
+      '25',
+    ]);
+    expect(screen.getByRole('group', { name: 'Mix' })).toHaveTextContent(/Bass\s*25%/);
+  });
+
+  it('a new player gets the override as options.gains; a live player gets ramped changes', () => {
+    const player = fakePlayer();
+    const factory = vi.fn<Factory>(() => player);
+    const { rerender } = render(
+      <PlaybackControls
+        score={score}
+        partId="T"
+        createPlayer={factory}
+        mixOverride={stage(100, 0)}
+      />,
+    );
+    click('Play');
+    expect(factory.mock.calls[0][4]).toEqual({ gains: { mine: 1, B: 0 } });
+    player.setTrackGain.mockClear();
+    rerender(
+      <PlaybackControls
+        score={score}
+        partId="T"
+        createPlayer={factory}
+        mixOverride={stage(0, 100)}
+      />,
+    );
+    expect(player.setTrackGain.mock.calls).toEqual([
+      ['mine', 0, 1],
+      ['B', 1, 1],
+    ]);
+  });
+
+  it('turning the override off keeps its values and enables the sliders', () => {
+    const player = fakePlayer();
+    const factory = vi.fn<Factory>(() => player);
+    const { rerender } = render(
+      <PlaybackControls
+        score={score}
+        partId="T"
+        createPlayer={factory}
+        mixOverride={stage(100, 50)}
+      />,
+    );
+    rerender(<PlaybackControls score={score} partId="T" createPlayer={factory} />);
+    expect(slider('Bass')).toBeEnabled();
+    expect(percentOf('Bass')).toBe('50');
+    rerender(
+      <PlaybackControls
+        score={score}
+        partId="T"
+        createPlayer={factory}
+        mixOverride={stage(100, 25)}
+      />,
+    );
+    rerender(<PlaybackControls score={score} partId="T" createPlayer={factory} />);
+    expect(percentOf('Bass')).toBe('25');
+    expect(percentOf('My part')).toBe('100');
+    move('Bass', 70);
+    click('Play');
+    expect(factory.mock.calls[0][4]).toEqual({ gains: { mine: 1, B: 0.7 } });
+    expect(player.setTrackGain).not.toHaveBeenCalled();
+  });
+});

@@ -1,14 +1,25 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 import { stubAnimationFrames } from './test/animationFrames.ts';
-import { FakeAudioContext } from './test/fakeAudioContext.ts';
+import { FakeAudioContext, type FakeAudioNode, type FakeGain } from './test/fakeAudioContext.ts';
 import { FakeMediaStream } from './test/fakeMediaStream.ts';
 import { sine } from './test/signals.ts';
 import fixture from './score/fixtures/two-parts.musicxml?raw';
 import fourA4 from '../e2e/fixtures/four-a4.musicxml?raw';
 import twoVoices from '../e2e/fixtures/two-voices.musicxml?raw';
+
+/**
+ * Turns the mic on and waits until pitch analysis runs. `findBy*` polls outside `act`, so the
+ * Pitch region can be in the DOM before the effect that creates the analyser has run.
+ */
+async function turnMicOn(ctx: FakeAudioContext) {
+  fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
+  const pitch = await screen.findByRole('region', { name: 'Pitch' });
+  await waitFor(() => expect(ctx.analysers).toHaveLength(1));
+  return pitch;
+}
 
 describe('App', () => {
   it('renders the "Vocal Coach" heading', () => {
@@ -113,8 +124,7 @@ describe('App', () => {
       const ctx = new FakeAudioContext();
       render(<App createAudioContext={() => ctx as unknown as AudioContext} />);
       expect(screen.queryByRole('region', { name: 'Pitch' })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
-      const pitch = await screen.findByRole('region', { name: 'Pitch' });
+      const pitch = await turnMicOn(ctx);
       const micPanel = screen.getByRole('region', { name: 'Microphone' });
       expect(micPanel.nextElementSibling).toBe(pitch);
       expect(pitch).toHaveTextContent('No pitch detected');
@@ -134,8 +144,7 @@ describe('App', () => {
       });
       fireEvent.click(await screen.findByRole('radio', { name: /^Tenor/ }, { timeout: 5000 }));
       fireEvent.click(screen.getByRole('button', { name: 'Play' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
-      await screen.findByRole('region', { name: 'Pitch' });
+      await turnMicOn(ctx);
       expect(create).toHaveBeenCalledTimes(1);
       expect(ctx.analysers).toHaveLength(1);
       expect(ctx.oscillators.length).toBeGreaterThan(0);
@@ -149,8 +158,7 @@ describe('App', () => {
       const ctx = new FakeAudioContext();
       const create = vi.fn(() => ctx as unknown as AudioContext);
       render(<App createAudioContext={create} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
-      await screen.findByRole('region', { name: 'Pitch' });
+      await turnMicOn(ctx);
       expect(create).toHaveBeenCalledTimes(1);
       expect(ctx.mediaStreamSources).toHaveLength(1);
       fireEvent.change(screen.getByLabelText('Open score'), {
@@ -168,8 +176,7 @@ describe('App', () => {
       const frames = stubAnimationFrames();
       const ctx = new FakeAudioContext();
       render(<App createAudioContext={() => ctx as unknown as AudioContext} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
-      const pitch = await screen.findByRole('region', { name: 'Pitch' });
+      const pitch = await turnMicOn(ctx);
       ctx.analysers[0].signal = sine(440, ctx.sampleRate);
       frames.runFrame();
       expect(pitch).toHaveTextContent('A4 0 cents');
@@ -214,8 +221,7 @@ describe('App', () => {
           />
         </Profiler>,
       );
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
-      await screen.findByRole('region', { name: 'Pitch' });
+      await turnMicOn(ctx);
       fireEvent.change(screen.getByLabelText('Open score'), {
         target: { files: [new File([fourA4], 'four-a4.musicxml')] },
       });
@@ -381,8 +387,7 @@ describe('App', () => {
       render(
         <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
       );
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
-      await screen.findByRole('region', { name: 'Pitch' });
+      await turnMicOn(ctx);
       fireEvent.change(screen.getByLabelText('Open score'), {
         target: { files: [new File([twoVoices], 'two-voices.musicxml')] },
       });
@@ -411,5 +416,321 @@ describe('App', () => {
         expect.objectContaining({ hits: 0, scorable: 4, completed: true }),
       );
     });
+  });
+
+  describe('VC-013: latency offset held in App', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it('survives a ScoringPanel remount and is used for the next run', async () => {
+      const stream = new FakeMediaStream();
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream.asMediaStream()) },
+      });
+      vi.stubGlobal('isSecureContext', true);
+      const frames = stubAnimationFrames();
+      const ctx = new FakeAudioContext();
+      const onRunResult = vi.fn();
+      render(
+        <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
+      );
+      await turnMicOn(ctx);
+      const load = () =>
+        fireEvent.change(screen.getByLabelText('Open score'), {
+          target: { files: [new File([fourA4], 'four-a4.musicxml')] },
+        });
+      /** Plays the run through; returns the time after Play when "On pitch" first shows. */
+      const playThrough = () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+        const start = ctx.currentTime;
+        let firstOn: number | undefined;
+        while (ctx.currentTime < start + 1.2) {
+          ctx.advance(1 / 60);
+          frames.runFrame();
+          if (firstOn === undefined && screen.queryByText('On pitch')) {
+            firstOn = ctx.currentTime - start;
+          }
+        }
+        act(() => vi.advanceTimersByTime(2000));
+        vi.useRealTimers();
+        return firstOn!;
+      };
+      load();
+      await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+      ctx.analysers[0].signal = sine(440, ctx.sampleRate);
+      const before = playThrough();
+
+      fireEvent.change(screen.getByLabelText('Latency adjustment (ms)'), {
+        target: { value: '120' },
+      });
+      // A two-part score clears the selection (ScoringPanel unmounts) and selects nothing.
+      fireEvent.change(screen.getByLabelText('Open score'), {
+        target: { files: [new File([fixture], 'two-parts.musicxml')] },
+      });
+      await screen.findByRole('radio', { name: /^Tenor/ }, { timeout: 5000 });
+      expect(screen.queryByRole('region', { name: 'Scoring' })).not.toBeInTheDocument();
+      load(); // selects again: a new ScoringPanel
+      await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+      expect(screen.getByLabelText('Latency adjustment (ms)')).toHaveValue(120);
+      const after = playThrough();
+      // Readings are mapped 120 ms earlier, so the first judged frame comes 120 ms later.
+      expect(after - before).toBeCloseTo(0.12, 1);
+      expect(onRunResult).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('VC-013: progressive accompaniment', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    const C5 = 523.2511;
+    /** Track gain of an accompaniment oscillator: osc → envelope → track gain → master. */
+    const trackGainOf = (node: FakeAudioNode) =>
+      (node.connections[0] as FakeAudioNode).connections[0] as FakeGain;
+
+    /** Mic on at 440 Hz; the two-voice fixture (240 BPM, 1 s) with voice 2 (A4) picked. */
+    const setup = async () => {
+      const stream = new FakeMediaStream();
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream.asMediaStream()) },
+      });
+      vi.stubGlobal('isSecureContext', true);
+      const frames = stubAnimationFrames();
+      const ctx = new FakeAudioContext();
+      const onRunResult = vi.fn();
+      render(
+        <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
+      );
+      await turnMicOn(ctx);
+      fireEvent.change(screen.getByLabelText('Open score'), {
+        target: { files: [new File([twoVoices], 'two-voices.musicxml')] },
+      });
+      fireEvent.click(
+        await screen.findByRole('radio', { name: /^Voice 2 \(lower\)/ }, { timeout: 5000 }),
+      );
+      ctx.analysers[0].signal = sine(440, ctx.sampleRate);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      /** Plays to the natural end; `grace` false stops before the grace period is over. */
+      const playThrough = (grace = true) => {
+        fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+        const until = ctx.currentTime + 1.2;
+        while (ctx.currentTime < until) {
+          ctx.advance(1 / 60);
+          frames.runFrame();
+        }
+        // The end check fires ~1.12 s after Play; the grace period (≥ 0.1 s) follows it.
+        act(() => vi.advanceTimersByTime(grace ? 2000 : 1130));
+      };
+      return { ctx, frames, onRunResult, playThrough };
+    };
+
+    const checkbox = () => screen.getByRole('checkbox', { name: 'Progressive accompaniment' });
+    const other = () => screen.getByRole('slider', { name: 'Choir, voice 1' });
+    const panel = () => screen.getByRole('region', { name: 'Progression' });
+
+    it('starts at stage 1 with fixed, disabled sliders and advances on a passing run', async () => {
+      const { ctx, onRunResult, playThrough } = await setup();
+      expect(checkbox()).not.toBeChecked();
+      expect(other()).toHaveValue('50');
+      fireEvent.click(checkbox());
+      expect(panel()).toHaveTextContent('Stage 1 of 5: accompaniment 0%');
+      expect(screen.getByRole('slider', { name: 'My part' })).toHaveValue('100');
+      expect(screen.getByRole('slider', { name: 'My part' })).toBeDisabled();
+      expect(other()).toHaveValue('0');
+      expect(other()).toBeDisabled();
+      playThrough();
+      expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ ratio: 1, completed: true }),
+      );
+      expect(panel()).toHaveTextContent('Stage 2 of 5: accompaniment 25%');
+      expect(panel()).toHaveTextContent('Last run: 100% (need 80%)');
+      expect(other()).toHaveValue('25');
+      const count = ctx.noteOscillators().length;
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      const c5 = ctx
+        .noteOscillators()
+        .slice(count)
+        .find((o) => Math.abs(o.frequency.value - C5) < 0.5)!;
+      expect(trackGainOf(c5).gain.value).toBe(0.25);
+    });
+
+    it('failed, stopped and unscored runs leave the stage unchanged', async () => {
+      const { ctx, frames, onRunResult, playThrough } = await setup();
+      fireEvent.click(checkbox());
+      ctx.analysers[0].signal = sine(466.16, ctx.sampleRate); // misses
+      playThrough();
+      expect(onRunResult.mock.calls.at(-1)?.[0]).toMatchObject({ ratio: 0, completed: true });
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+      expect(panel()).toHaveTextContent('Last run: 0% (need 80%)');
+      ctx.analysers[0].signal = sine(440, ctx.sampleRate);
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      ctx.advance(0.6);
+      frames.runFrame();
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+      expect(onRunResult.mock.calls.at(-1)?.[0]).toMatchObject({ completed: false });
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+      fireEvent.click(screen.getByRole('button', { name: 'Turn off microphone' }));
+      playThrough();
+      expect(onRunResult.mock.calls.at(-1)?.[0]).toMatchObject({ scorable: 0, completed: true });
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+      expect(onRunResult).toHaveBeenCalledTimes(3);
+    });
+
+    it('toggling off keeps the stage values; on again resumes the stage; Start over resets', async () => {
+      const { playThrough } = await setup();
+      fireEvent.click(checkbox());
+      playThrough();
+      expect(other()).toHaveValue('25');
+      fireEvent.click(checkbox());
+      expect(other()).toBeEnabled();
+      expect(other()).toHaveValue('25');
+      expect(screen.queryByText(/^Stage /)).not.toBeInTheDocument();
+      fireEvent.click(checkbox());
+      expect(panel()).toHaveTextContent('Stage 2 of 5');
+      fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+      expect(other()).toHaveValue('0');
+    });
+
+    it('a voice change flushes a pending run and resets the stage, keeping the mode', async () => {
+      const { onRunResult, playThrough } = await setup();
+      fireEvent.click(checkbox());
+      playThrough(false); // ended; the result is still in its grace period
+      expect(onRunResult).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('radio', { name: /^Voice 1 \(upper\)/ }));
+      expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ ratio: 1, completed: true }),
+      );
+      expect(checkbox()).toBeChecked();
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+      expect(screen.getByRole('slider', { name: 'Choir, voice 2' })).toHaveValue('0');
+    });
+  });
+
+  describe('VC-013 AC: part and score changes reset the stage (test-writer)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    /** Four A4 at 240 BPM in two parts, "Voice" (P1) and "Harmony" (P2), both A4. */
+    const partP1 = fourA4.slice(fourA4.indexOf('<part id="P1">'), fourA4.indexOf('</part>') + 7);
+    const twoPartsA4 = fourA4
+      .replace(
+        '</score-part>',
+        '</score-part><score-part id="P2"><part-name>Harmony</part-name></score-part>',
+      )
+      .replace('</score-partwise>', `${partP1.replace('id="P1"', 'id="P2"')}</score-partwise>`);
+
+    const setup = async () => {
+      const stream = new FakeMediaStream();
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream.asMediaStream()) },
+      });
+      vi.stubGlobal('isSecureContext', true);
+      const frames = stubAnimationFrames();
+      const ctx = new FakeAudioContext();
+      const onRunResult = vi.fn();
+      render(
+        <App createAudioContext={() => ctx as unknown as AudioContext} onRunResult={onRunResult} />,
+      );
+      await turnMicOn(ctx);
+      ctx.analysers[0].signal = sine(440, ctx.sampleRate);
+      const load = async (part: RegExp) => {
+        vi.useRealTimers();
+        fireEvent.change(screen.getByLabelText('Open score'), {
+          target: { files: [new File([twoPartsA4], 'two-parts-a4.musicxml')] },
+        });
+        fireEvent.click(await screen.findByRole('radio', { name: part }, { timeout: 5000 }));
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      };
+      /** Plays to the natural end; `grace` false stops before the grace period is over. */
+      const playThrough = (grace = true) => {
+        fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+        const until = ctx.currentTime + 1.2;
+        while (ctx.currentTime < until) {
+          ctx.advance(1 / 60);
+          frames.runFrame();
+        }
+        act(() => vi.advanceTimersByTime(grace ? 2000 : 1130));
+      };
+      return { onRunResult, load, playThrough };
+    };
+
+    const checkbox = () => screen.getByRole('checkbox', { name: 'Progressive accompaniment' });
+    const panel = () => screen.getByRole('region', { name: 'Progression' });
+    const slider = (name: string) => screen.getByRole('slider', { name });
+
+    it('part change: flushes the pending run, resets to stage 1, keeps the mode; no late advance', async () => {
+      const { onRunResult, load, playThrough } = await setup();
+      await load(/^Voice/);
+      fireEvent.click(checkbox());
+      playThrough();
+      expect(panel()).toHaveTextContent('Stage 2 of 5');
+      expect(slider('Harmony')).toHaveValue('25');
+
+      playThrough(false); // a passing run, still in its grace period
+      expect(onRunResult).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole('radio', { name: /^Harmony/ }));
+      expect(onRunResult).toHaveBeenCalledTimes(2);
+      expect(onRunResult.mock.calls[1][0]).toMatchObject({ ratio: 1, completed: true });
+      expect(checkbox()).toBeChecked();
+      expect(panel()).toHaveTextContent('Stage 1 of 5: accompaniment 0%');
+      expect(slider('Voice')).toHaveValue('0');
+      expect(slider('Voice')).toBeDisabled();
+
+      act(() => vi.advanceTimersByTime(5000)); // nothing from the old selection arrives later
+      expect(onRunResult).toHaveBeenCalledTimes(2);
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+    });
+
+    it('score change: flushes the pending run, resets to stage 1 and keeps the mode', async () => {
+      const { onRunResult, load, playThrough } = await setup();
+      await load(/^Voice/);
+      fireEvent.click(checkbox());
+      playThrough();
+      playThrough(false); // stage 2 → would reach 3, but is pending
+      expect(panel()).toHaveTextContent('Stage 2 of 5');
+      await load(/^Voice/);
+      expect(onRunResult).toHaveBeenCalledTimes(2);
+      expect(checkbox()).toBeChecked();
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+      expect(slider('Harmony')).toHaveValue('0');
+      act(() => vi.advanceTimersByTime(5000));
+      expect(onRunResult).toHaveBeenCalledTimes(2);
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+    });
+
+    it('the next run after a reset advances from stage 1 again', async () => {
+      const { load, playThrough } = await setup();
+      await load(/^Voice/);
+      fireEvent.click(checkbox());
+      playThrough();
+      fireEvent.click(screen.getByRole('radio', { name: /^Harmony/ }));
+      expect(panel()).toHaveTextContent('Stage 1 of 5');
+      playThrough();
+      expect(panel()).toHaveTextContent('Stage 2 of 5');
+      expect(slider('Voice')).toHaveValue('25');
+    });
+  });
+
+  it('VC-013: a score without other parts disables progressive mode', async () => {
+    render(<App createAudioContext={() => new FakeAudioContext() as unknown as AudioContext} />);
+    fireEvent.change(screen.getByLabelText('Open score'), {
+      target: { files: [new File([fourA4], 'four-a4.musicxml')] },
+    });
+    await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+    expect(screen.getByRole('checkbox', { name: 'Progressive accompaniment' })).toBeDisabled();
+    expect(
+      screen.getByText('Progressive accompaniment needs a score with other parts.'),
+    ).toBeInTheDocument();
   });
 });

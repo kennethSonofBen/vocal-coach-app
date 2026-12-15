@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
 import type { Note } from '../../score/types.ts';
-import { createScoringController } from './scoringController.ts';
+import { createScoringController, RUN_END_MARGIN_SEC } from './scoringController.ts';
 
 const note = (midi: number, startQuarter: number, durationQuarter: number): Note => ({
   midi,
@@ -38,6 +38,10 @@ function setup(latency = { analysisWindowSec: 0 }) {
 }
 
 const A4 = { frequency: 440 };
+
+// endRun(true) finishes after a grace period (VC-013); `vi.advanceTimersByTime(1000)` ends it.
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
 
 describe('scoringController', () => {
   it('ignores readings and endRun without a run', () => {
@@ -88,6 +92,7 @@ describe('scoringController', () => {
     controller.addReading(A4, 0.5);
     controller.addReading(null, 1.5);
     controller.endRun(true);
+    vi.advanceTimersByTime(1000);
     const result = onRunEnd.mock.calls[0][0];
     expect(result).toMatchObject({ hits: 1, scorable: 2, ratio: 0.5, completed: true });
     expect(controller.getSnapshot()).toMatchObject({ running: false, summary: result });
@@ -116,6 +121,7 @@ describe('VC-011 AC controller', () => {
     controller.addReading(A4, 0.5); // inside note 0's window, but note 0 is not a target
     controller.addReading(A4, 1.5);
     controller.endRun(true);
+    vi.advanceTimersByTime(1000);
     expect(onRunEnd.mock.calls[0][0]).toMatchObject({ hits: 1, scorable: 1 });
     expect(onRunEnd.mock.calls[0][0].judgements).toHaveLength(1);
   });
@@ -164,6 +170,7 @@ describe('VC-011 AC controller', () => {
     controller.addReading(null, 0.5);
     expect(controller.getSnapshot().live).toBe('off');
     controller.endRun(true);
+    vi.advanceTimersByTime(1000);
     expect(onRunEnd.mock.calls[0][0]).toMatchObject({ hits: 0, scorable: 1 });
   });
 
@@ -233,10 +240,96 @@ describe('VC-011 AC controller', () => {
     controller.startRun({ player: linear(), notes, map, rate: 1, fromQuarter: 0 });
     controller.addReading(A4, 0.5);
     controller.endRun(true);
+    vi.advanceTimersByTime(1000);
     const { result, snapshot } = seen as { result: unknown; snapshot: { summary?: unknown } };
     expect(snapshot.summary).toBe(result);
     const after = controller.getSnapshot();
     controller.addReading(A4, 1.5);
     expect(controller.getSnapshot()).toBe(after);
+  });
+});
+
+describe('VC-013 grace period after a natural end', () => {
+  /** 0.1 s latency (analysis window 0.2 s): grace = 0.1 s + RUN_END_MARGIN_SEC = 0.2 s. */
+  const withLatency = () => setup({ analysisWindowSec: 0.2 });
+
+  it('a reading delivered 0.15 s after endRun(true) still counts toward the last note', () => {
+    const { controller, onRunEnd, start } = withLatency();
+    start();
+    controller.addReading(A4, 0.6); // note 0
+    controller.endRun(true);
+    expect(controller.getSnapshot().running).toBe(true);
+    vi.advanceTimersByTime(150);
+    controller.addReading(A4, 1.6); // corrected time 1.5: inside the last note
+    expect(onRunEnd).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(51); // grace 0.2 s in total
+    expect(onRunEnd).toHaveBeenCalledTimes(1);
+    expect(onRunEnd.mock.calls[0][0]).toMatchObject({ hits: 2, scorable: 2, completed: true });
+    expect(controller.getSnapshot()).toMatchObject({ running: false, hits: 2 });
+    vi.advanceTimersByTime(5000);
+    controller.endRun(true);
+    vi.advanceTimersByTime(5000);
+    expect(onRunEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('the grace is latency + margin, at least the margin and capped at 1 s', () => {
+    expect(RUN_END_MARGIN_SEC).toBe(0.1);
+    const grace = (offsetMs: number) => {
+      const { controller, onRunEnd, start, setOffset } = setup();
+      setOffset(offsetMs);
+      start();
+      controller.endRun(true);
+      let ms = 0;
+      while (onRunEnd.mock.calls.length === 0 && ms < 5000) {
+        vi.advanceTimersByTime(10);
+        ms += 10;
+      }
+      return ms;
+    };
+    expect(grace(0)).toBe(100);
+    expect(grace(-200)).toBe(100);
+    expect(grace(300)).toBe(400);
+    expect(grace(5000)).toBe(1000);
+  });
+
+  it('endRun(false) finishes at once', () => {
+    const { controller, onRunEnd, start } = withLatency();
+    start();
+    controller.endRun(false);
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ completed: false }));
+  });
+
+  it('startRun during the grace finishes the pending run first', () => {
+    const order: string[] = [];
+    const ctrl = createScoringController({
+      getLatencyInputs: () => ({ analysisWindowSec: 0.2 }),
+      getUserOffsetMs: () => 0,
+      onRunEnd: (r) => order.push(`end:${r.completed}:${ctrl.getSnapshot().running}`),
+    });
+    ctrl.subscribe(() => order.push(`running:${ctrl.getSnapshot().running}`));
+    ctrl.startRun({ player, notes, map, rate: 1, fromQuarter: 0 });
+    ctrl.endRun(true);
+    order.length = 0;
+    ctrl.startRun({ player, notes, map, rate: 1, fromQuarter: 0 });
+    expect(order).toEqual(['running:false', 'end:true:false', 'running:true']);
+    vi.advanceTimersByTime(5000);
+    expect(order).toHaveLength(3);
+    expect(ctrl.getSnapshot().running).toBe(true);
+  });
+
+  it('flush() finishes a pending run at once and does nothing otherwise', () => {
+    const { controller, onRunEnd, listener, start } = withLatency();
+    controller.flush();
+    expect(listener).not.toHaveBeenCalled();
+    start();
+    controller.flush(); // running, not pending
+    expect(controller.getSnapshot().running).toBe(true);
+    controller.endRun(true);
+    controller.flush();
+    expect(onRunEnd).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().running).toBe(false);
+    vi.advanceTimersByTime(5000);
+    controller.flush();
+    expect(onRunEnd).toHaveBeenCalledTimes(1);
   });
 });

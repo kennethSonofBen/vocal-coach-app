@@ -226,3 +226,34 @@ describe('natural end', () => {
     expect(player.isPlaying()).toBe(true);
   });
 });
+
+describe('positionAtTime after a natural end (VC-013)', () => {
+  const ended = () => {
+    const ctx = new FakeAudioContext();
+    const player = createMixPlayer(ctx, score, 'P1', '1');
+    player.play();
+    const before = [0.5, 3.5, 4].map((t) => player.positionAtTime(LEAD_SEC + t));
+    ctx.advance(LEAD_SEC + 4.001);
+    vi.advanceTimersByTime(4200);
+    return { ctx, player, before };
+  };
+
+  it('still maps times of the finished run, and later times return undefined', () => {
+    const { player, before } = ended();
+    expect(player.isPlaying()).toBe(false);
+    expect([0.5, 3.5, 4].map((t) => player.positionAtTime(LEAD_SEC + t))).toEqual(before);
+    expect(player.positionAtTime(LEAD_SEC + 4.2)).toBeUndefined();
+    expect(player.positionAtTime(0)).toBeUndefined();
+  });
+
+  it('stop() and play() clear the finished run', () => {
+    const { player } = ended();
+    player.stop();
+    expect(player.positionAtTime(LEAD_SEC + 3.5)).toBeUndefined();
+
+    const other = ended();
+    other.player.play();
+    // The new run starts later on the clock; an old run time maps to nothing.
+    expect(other.player.positionAtTime(LEAD_SEC + 3.5)).toBeUndefined();
+  });
+});

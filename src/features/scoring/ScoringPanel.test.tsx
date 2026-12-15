@@ -38,7 +38,12 @@ function setup() {
     );
   const sing = (time: number, frequency: number | null) =>
     act(() => controller.addReading(frequency === null ? null : { frequency }, time));
-  const end = (completed: boolean) => act(() => controller.endRun(completed));
+  // flush(): a natural end otherwise finishes after a grace period (VC-013).
+  const end = (completed: boolean) =>
+    act(() => {
+      controller.endRun(completed);
+      controller.flush();
+    });
   return { onOffset, start, sing, end };
 }
 
@@ -192,5 +197,25 @@ describe('VC-011 AC ScoringPanel', () => {
     onChange.mockClear();
     fireEvent.change(input, { target: { value: '' } });
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('VC-013 AC ScoringPanel userOffsetMs prop', () => {
+  it('the input starts from userOffsetMs, and partial input such as "-" still works', () => {
+    const onChange = vi.fn();
+    const c = fakeController({ hits: 0, judged: 0, running: false });
+    render(<ScoringPanel controller={c} userOffsetMs={120} onUserOffsetMsChange={onChange} />);
+    const input = screen.getByRole('spinbutton', { name: 'Latency adjustment (ms)' });
+    expect(input).toHaveValue(120);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '-80' } });
+    expect(onChange).toHaveBeenLastCalledWith(-80);
+    expect(input).toHaveValue(-80);
+  });
+
+  it('a negative userOffsetMs is shown as is', () => {
+    const c = fakeController({ hits: 0, judged: 0, running: false });
+    render(<ScoringPanel controller={c} userOffsetMs={-150} />);
+    expect(screen.getByRole('spinbutton', { name: 'Latency adjustment (ms)' })).toHaveValue(-150);
   });
 });

@@ -6,7 +6,7 @@ VC-009,Mic permission and headphones prompt,done,P1,,docs/specs/VC-009.md,115,14
 VC-010,Live pitch detection,done,P1,,docs/specs/VC-010.md,185,206,"Pure TS pitch detector, tested with generated sine waves"
 VC-011,Score singing against expected notes,done,P1,,docs/specs/VC-011.md,200,247,"Compare sung pitch to the note playing now; hit = within ±50 cents for most of the note, allowing for latency and onset settling"
 VC-012,Mix in other parts,done,P2,,docs/specs/VC-012.md,170,273,"Play all parts together with per-part volume"
-VC-013,Progressive accompaniment,in-progress,P2,implementer,docs/specs/VC-013.md,200,,"Raise other parts' volume as user passes threshold (e.g. 80% notes hit per run); stages 0/25/50/100%; maybe fade own part last"
+VC-013,Progressive accompaniment,review,P2,reviewer,docs/specs/VC-013.md,200,,"Raise other parts' volume as user passes threshold (e.g. 80% notes hit per run); stages 0/25/50/100%; maybe fade own part last"
 VC-014,Loop a bar range,idea,P2,,,,,"Practise a chosen passage, e.g. bars 17-24, on repeat"
 VC-015,Scan sheet music (OMR),idea,P3,,,,,"Research: photo/PDF to MusicXML via OMR service or backend; until then users can convert with external apps"
 VC-016,Run CI pipeline in GitHub Actions,done,P1,,docs/specs/VC-016.md,90,64,"Top priority: GitHub Actions workflow on push/PR running npm ci, npm run check and Playwright e2e"

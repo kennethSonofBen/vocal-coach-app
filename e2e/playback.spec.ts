@@ -93,3 +93,16 @@ test('Stop right after Play returns to Play with no bar shown', async ({ page })
   await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
   await expect(page.getByText(/^Bar /)).toHaveCount(0);
 });
+
+test('progressive accompaniment fixes the Mix at stage 1 until turned off', async ({ page }) => {
+  const soprano = page.getByRole('group', { name: 'Mix' }).getByRole('slider', {
+    name: 'Soprano',
+    exact: true,
+  });
+  await page.getByRole('checkbox', { name: 'Progressive accompaniment' }).check();
+  await expect(page.getByText('Stage 1 of 5')).toBeVisible();
+  await expect(soprano).toHaveValue('0');
+  await expect(soprano).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Progressive accompaniment' }).uncheck();
+  await expect(soprano).toBeEnabled();
+});

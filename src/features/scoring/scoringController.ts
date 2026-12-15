@@ -43,7 +43,11 @@ export interface ScoringControllerOptions {
 export interface ScoringController {
   startRun(options: StartRunOptions): void;
   addReading(reading: { frequency: number } | null, contextTime: number): void;
+  /** `false` finishes at once; `true` (natural end) finishes after a short grace period, so
+   * readings still in flight (latency) count. */
   endRun(completed: boolean): void;
+  /** Finishes a run in its grace period at once. Does nothing if no run is pending. */
+  flush(): void;
   subscribe(listener: () => void): () => void;
   getSnapshot(): ScoringSnapshot;
 }
@@ -52,6 +56,11 @@ interface Run {
   player: Pick<PartPlayer, 'positionAtTime'>;
   scorer: RunScorer;
 }
+
+/** Extra time after the latency before a naturally ended run finishes. */
+export const RUN_END_MARGIN_SEC = 0.1;
+/** Upper bound of the grace period after a natural end. */
+export const MAX_RUN_END_GRACE_SEC = 1;
 
 const INITIAL: ScoringSnapshot = { hits: 0, judged: 0, running: false };
 
@@ -69,6 +78,8 @@ export function createScoringController({
   onRunEnd,
 }: ScoringControllerOptions): ScoringController {
   let run: Run | undefined;
+  /** Set while a naturally ended run waits for its grace period. */
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined;
   let snapshot = INITIAL;
   const listeners = new Set<() => void>();
 
@@ -78,18 +89,38 @@ export function createScoringController({
     for (const listener of [...listeners]) listener();
   };
 
+  const currentLatency = () =>
+    latencySeconds({ ...getLatencyInputs(), userOffsetMs: getUserOffsetMs() });
+
+  const finishRun = (completed: boolean) => {
+    clearTimeout(pendingTimer);
+    pendingTimer = undefined;
+    if (!run) return;
+    const result = run.scorer.finish(completed);
+    run = undefined;
+    update({
+      hits: result.hits,
+      judged: result.scorable,
+      last: snapshot.last,
+      summary: result,
+      running: false,
+    });
+    onRunEnd?.(result);
+  };
+
+  const flush = () => {
+    if (pendingTimer !== undefined) finishRun(true);
+  };
+
   return {
     startRun({ player, notes, map, rate, fromQuarter }) {
+      flush();
       run = { player, scorer: createRunScorer(buildTargets(notes, map, { rate, fromQuarter })) };
       update({ hits: 0, judged: 0, running: true });
     },
     addReading(reading, contextTime) {
       if (!run) return;
-      const latency = latencySeconds({
-        ...getLatencyInputs(),
-        userOffsetMs: getUserOffsetMs(),
-      });
-      const quarter = run.player.positionAtTime(contextTime - latency);
+      const quarter = run.player.positionAtTime(contextTime - currentLatency());
       if (quarter === undefined) return;
       const judgements = run.scorer.add(quarter, reading?.frequency ?? null);
       const live = run.scorer.live();
@@ -108,18 +139,23 @@ export function createScoringController({
       });
     },
     endRun(completed) {
+      if (pendingTimer !== undefined) {
+        // Already ended by itself: a later stop only cuts the grace period short.
+        if (!completed) flush();
+        return;
+      }
       if (!run) return;
-      const result = run.scorer.finish(completed);
-      run = undefined;
-      update({
-        hits: result.hits,
-        judged: result.scorable,
-        last: snapshot.last,
-        summary: result,
-        running: false,
-      });
-      onRunEnd?.(result);
+      if (!completed) {
+        finishRun(false);
+        return;
+      }
+      const graceSec = Math.min(
+        MAX_RUN_END_GRACE_SEC,
+        Math.max(0, currentLatency()) + RUN_END_MARGIN_SEC,
+      );
+      pendingTimer = setTimeout(() => finishRun(true), graceSec * 1000);
     },
+    flush,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

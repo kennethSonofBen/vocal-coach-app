@@ -8,6 +8,7 @@ import {
   type MixPlayerOptions,
 } from '../../audio/mixPlayer.ts';
 import type { AudioContextLike } from '../../audio/partPlayer.ts';
+import { PROGRESSION_RAMP_SEC } from '../progression/progression.ts';
 import { measureIndexAt } from '../../audio/playbackClock.ts';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
 import type { Score } from '../../score/types.ts';
@@ -35,6 +36,14 @@ export interface PlaybackControlsProps {
   onRunStart?: (player: MixPlayer, fromQuarter: number, rate: number) => void;
   /** A run ends: `true` when the part played to its end; `false` on Stop, part or voice change or unmount. */
   onRunEnd?: (completed: boolean) => void;
+  /** Mix values set from outside (progressive mode): while set, the Mix sliders are disabled
+   * and show these values. */
+  mixOverride?: MixOverride;
+}
+
+export interface MixOverride {
+  minePercent: number;
+  accompanimentPercent: number;
 }
 
 type Status = 'stopped' | 'playing' | 'paused';
@@ -46,11 +55,25 @@ const VOLUME_STEP_PERCENT = 5;
 const MINE_DEFAULT_PERCENT = 100;
 const ACCOMPANIMENT_DEFAULT_PERCENT = 50;
 
-/** Slider value of a track: the moved value, or the default. */
-function volumeOf(volumes: Record<string, number>, id: string): number {
+/** Slider value of a track: the override, the moved value, or the default. */
+function volumeOf(
+  volumes: Record<string, number>,
+  id: string,
+  override: MixOverride | undefined,
+): number {
+  if (override) return overridePercent(override, id);
   return (
     volumes[id] ?? (id === MINE_TRACK_ID ? MINE_DEFAULT_PERCENT : ACCOMPANIMENT_DEFAULT_PERCENT)
   );
+}
+
+function overridePercent(override: MixOverride, id: string): number {
+  return id === MINE_TRACK_ID ? override.minePercent : override.accompanimentPercent;
+}
+
+/** Volume percent of every track under `override`. */
+function overrideVolumes(override: MixOverride, ids: readonly string[]): Record<string, number> {
+  return Object.fromEntries(ids.map((id) => [id, overridePercent(override, id)]));
 }
 
 /** Printed number of the measure at `quarter`. */
@@ -67,6 +90,7 @@ export function PlaybackControls({
   audio,
   onRunStart,
   onRunEnd,
+  mixOverride,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
@@ -74,6 +98,7 @@ export function PlaybackControls({
   const [shown, setShown] = useState({ score, partId, voice });
   // Volume percent per track id, only for sliders the user moved.
   const [volumes, setVolumes] = useState<Record<string, number>>({});
+  const [lastOverride, setLastOverride] = useState(mixOverride);
   // Only a context the controls created themselves (no `audio` holder) is kept and closed here.
   const ctxRef = useRef<(AudioContextLike & Closable) | undefined>(undefined);
   const playerRef = useRef<MixPlayer | undefined>(undefined);
@@ -91,6 +116,19 @@ export function PlaybackControls({
     setVolumes({});
   }
 
+  const tracks = mixTracks(score, partId, voice);
+  const trackIds = tracks.map((t) => t.id);
+  const overrideMine = mixOverride?.minePercent;
+  const overrideAccompaniment = mixOverride?.accompanimentPercent;
+  if (
+    lastOverride?.minePercent !== overrideMine ||
+    lastOverride?.accompanimentPercent !== overrideAccompaniment
+  ) {
+    setLastOverride(mixOverride);
+    // Override turned off: its last values become the manual values, so nothing jumps.
+    if (lastOverride && !mixOverride) setVolumes(overrideVolumes(lastOverride, trackIds));
+  }
+
   useEffect(() => {
     return () => {
       playerRef.current?.stop();
@@ -101,6 +139,17 @@ export function PlaybackControls({
       }
     };
   }, [score, partId, voice]);
+
+  // Pushes override changes to a live (or stopped, reused) player.
+  const trackKey = trackIds.join('\n');
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || overrideMine === undefined || overrideAccompaniment === undefined) return;
+    const override = { minePercent: overrideMine, accompanimentPercent: overrideAccompaniment };
+    for (const id of trackKey.split('\n')) {
+      player.setTrackGain(id, overridePercent(override, id) / 100, PROGRESSION_RAMP_SEC);
+    }
+  }, [overrideMine, overrideAccompaniment, trackKey]);
 
   useEffect(() => {
     return () => {
@@ -138,7 +187,7 @@ export function PlaybackControls({
   const getPlayer = (): MixPlayer => {
     if (playerRef.current) return playerRef.current;
     const ctx = getContext();
-    const moved = Object.entries(volumes);
+    const moved = Object.entries(mixOverride ? overrideVolumes(mixOverride, trackIds) : volumes);
     const options: MixPlayerOptions | undefined =
       moved.length > 0
         ? { gains: Object.fromEntries(moved.map(([id, percent]) => [id, percent / 100])) }
@@ -196,7 +245,6 @@ export function PlaybackControls({
     playerRef.current?.setTrackGain(id, percent / 100);
   };
 
-  const tracks = mixTracks(score, partId, voice);
   const label = status === 'playing' ? 'Pause' : status === 'paused' ? 'Resume' : 'Play';
 
   return (
@@ -223,7 +271,7 @@ export function PlaybackControls({
       <fieldset>
         <legend>Mix</legend>
         {tracks.map((track) => {
-          const percent = volumeOf(volumes, track.id);
+          const percent = volumeOf(volumes, track.id, mixOverride);
           return (
             <div key={track.id}>
               <label>
@@ -234,6 +282,7 @@ export function PlaybackControls({
                   max={100}
                   step={VOLUME_STEP_PERCENT}
                   value={percent}
+                  disabled={mixOverride !== undefined}
                   onChange={(e) => handleVolume(track.id, Number(e.target.value))}
                 />
               </label>{' '}
