@@ -15,6 +15,6 @@ VC-018,Expand repeats in playback and scoring,done,P2,,docs/specs/VC-018.md,160,
 VC-019,Split two-voice staves into separate parts,done,P1,,docs/specs/VC-019.md,260,263,"Scanned SATB on two staves (Audiveris: 2 parts named ""Voice"", voices 1 and 2 each) shows 2 parts, not Soprano/Alto/Tenor/Bass; list each voice as its own part for picking, mixing and scoring"
 VC-020,Save scanned scores so they don't need rescanning,done,P1,,docs/specs/VC-020.md,265,213,"After a scan, keep the MusicXML: offer a download and remember recent scans in the browser so they reopen without the OMR service"
 VC-021,Restyle the app to the new visual design,done,P1,,docs/specs/VC-021.md,275,337,"Apply the reviewed mockup (dark studio theme, amber accent). Kenny asked to build it on 2026-12-15 (counts as ready). Styling and layout only; no new dependencies"
-VC-022,Pitch lane: target notes and sung pitch over time,idea,P2,,,,,"From the redesign mockup: scrolling lane with the part's notes as bars (hit/missed/coming up) and the sung pitch as a line"
+VC-022,Pitch lane: target notes and sung pitch over time,refined,P2,,docs/specs/VC-022.md,312,,"From the redesign mockup: scrolling lane with the part's notes as bars (hit/missed/coming up) and the sung pitch as a line"
 VC-023,Run summary screen,idea,P3,,,,,"From the redesign mockup: after a run, hit percentage, a note-by-note strip and a shortcut to loop the missed bars"
 VC-024,Calibrate mic latency,idea,P2,,,,,"Measure the delay between playback and mic input so scoring lines up sung pitch with the right note"
