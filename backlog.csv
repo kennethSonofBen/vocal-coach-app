@@ -10,5 +10,5 @@ VC-013,Progressive accompaniment,idea,P2,,,,,"Raise other parts' volume as user 
 VC-014,Loop a bar range,idea,P2,,,,,"Practise a chosen passage, e.g. bars 17-24, on repeat"
 VC-015,Scan sheet music (OMR),idea,P3,,,,,"Research: photo/PDF to MusicXML via OMR service or backend; until then users can convert with external apps"
 VC-016,Run CI pipeline in GitHub Actions,done,P1,,docs/specs/VC-016.md,90,64,"Top priority: GitHub Actions workflow on push/PR running npm ci, npm run check and Playwright e2e"
-VC-017,Pick a voice within a part,idea,P2,planner,,,,"Choral scores put e.g. Soprano and Alto on one staff as voices 1 and 2; let the user pick one voice. Follow-up to VC-007, after VC-008"
+VC-017,Pick a voice within a part,in-progress,P2,implementer,docs/specs/VC-017.md,110,,"Choral scores put e.g. Soprano and Alto on one staff as voices 1 and 2; let the user pick one voice. Follow-up to VC-007, after VC-008"
 VC-018,Expand repeats in playback and scoring,idea,P2,,,,,"Expand repeat signs, voltas and D.C./D.S./coda so notes play in performed order; VC-007 keeps written order"
