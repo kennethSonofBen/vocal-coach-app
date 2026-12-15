@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MixPlayer } from '../../audio/mixPlayer.ts';
 import type { Note, Score } from '../../score/types.ts';
+import { stubAnimationFrames } from '../../test/animationFrames.ts';
 import { FakeAudioContext } from '../../test/fakeAudioContext.ts';
 import { PlaybackControls } from './PlaybackControls.tsx';
 
@@ -94,5 +95,28 @@ describe('VC-021: transport', () => {
         order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
     }
+  });
+
+  it('the "Bar n" and "Loop n" readouts follow the buttons and precede the tempo slider', () => {
+    const frames = stubAnimationFrames();
+    render(<PlaybackControls score={score} partId="T" createPlayer={fakePlayer} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Loop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    frames.runFrame();
+    const stop = screen.getByRole('button', { name: 'Stop' });
+    const bar = screen.getByText('Bar 1');
+    const loop = screen.getByText('Loop 1');
+    const tempo = screen.getByRole('slider', { name: 'Tempo' });
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(stop, bar)).toBe(true);
+    expect(follows(bar, loop)).toBe(true);
+    expect(follows(loop, tempo)).toBe(true);
+  });
+
+  it('a bar-range error is an alert with the alert class', () => {
+    render(<PlaybackControls score={score} partId="T" createPlayer={fakePlayer} />);
+    fireEvent.change(screen.getByLabelText('To bar'), { target: { value: '99' } });
+    expect(screen.getByRole('alert')).toHaveClass('alert');
   });
 });

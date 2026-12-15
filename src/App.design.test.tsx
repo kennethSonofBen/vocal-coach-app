@@ -24,6 +24,11 @@ describe('VC-021: App layout', () => {
     expect(within(banner).getByRole('heading', { level: 1, name: 'Vocal Coach' })).toBeVisible();
     expect(banner.querySelector('.brand__mark')).toHaveAttribute('aria-hidden', 'true');
     expect(within(banner).getByRole('region', { name: 'Microphone' })).toBeInTheDocument();
+    expect(
+      within(banner).getByText(
+        'Wear headphones: the app plays your part while you sing, and speakers would leak into the microphone.',
+      ),
+    ).toBeVisible();
   });
 
   it('no practice area, title or chip before a part is selected', () => {
