@@ -23,7 +23,7 @@ export function createAudioContextHolder<T extends Closable>(
     close: () => {
       const current = ctx;
       ctx = undefined;
-      if (current) void current.close();
+      if (current) void Promise.resolve(current.close()).catch(() => {});
     },
   };
 }

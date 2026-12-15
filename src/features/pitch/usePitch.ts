@@ -57,7 +57,7 @@ export function usePitchAnalysis(stream: MediaStream | undefined, options: UsePi
   useEffect(() => {
     if (!stream) return;
     const ctx = audio.get();
-    void ctx.resume();
+    void Promise.resolve(ctx.resume()).catch(() => {});
     const source = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = analyserSize(ctx.sampleRate);

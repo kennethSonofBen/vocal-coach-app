@@ -214,7 +214,7 @@ export function createPartPlayer(ctx: AudioContextLike, score: Score, partId: st
   const player: PartPlayer = {
     play(fromQuarter) {
       if (fromQuarter === undefined && anchor) return; // already playing
-      void ctx.resume();
+      void Promise.resolve(ctx.resume()).catch(() => {});
       startFrom(fromQuarter ?? pausedQuarter ?? 0);
     },
     pause() {
