@@ -44,8 +44,10 @@ export interface AudioContextLike {
 }
 
 export interface PartPlayer {
-  /** Plays from `fromQuarter`, or resumes after `pause()`, or starts at 0. */
-  play(fromQuarter?: number): void;
+  /** Plays from `fromQuarter`, or resumes after `pause()`, or starts at 0. With `toQuarter`
+   * (after the start, finite), the run ends there instead of at the end of the part; the range
+   * end is kept by resume and `setRate`, and cleared by `stop()` and `play(from)` without it. */
+  play(fromQuarter?: number, toQuarter?: number): void;
   pause(): void;
   stop(): void;
   setRate(rate: number): void;
@@ -55,7 +57,7 @@ export interface PartPlayer {
   positionAtTime(contextTime: number): number | undefined;
   isPlaying(): boolean;
   isPaused(): boolean;
-  /** Called once when playback reaches the end of the part by itself. */
+  /** Called once when playback reaches the end of the part (or of the range) by itself. */
   onEnded?: () => void;
 }
 

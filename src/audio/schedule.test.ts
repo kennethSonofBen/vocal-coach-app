@@ -126,3 +126,23 @@ describe('VC-017 AC schedule: playbackEndQuarter accepts Pick<Part, "notes">', (
     expect(playbackEndQuarter({ notes: [] })).toBe(0);
   });
 });
+
+describe('VC-014 schedule: toQuarter', () => {
+  it('skips notes starting at or after toQuarter and cuts notes crossing it', () => {
+    const notes = [note(60, 0, 1), note(62, 1, 2), note(64, 2, 1), note(65, 3, 1)];
+    const scheduled = scheduleNotes(notes, sixty, { fromQuarter: 0, rate: 1, toQuarter: 2 });
+    expect(scheduled.map((n) => n.midi)).toEqual([60, 62]);
+    // The cut note lasts 1 s, so its gap is min(0.05, 0.1 × 1).
+    expect(scheduled[1].startSec).toBeCloseTo(1);
+    expect(scheduled[1].endSec).toBeCloseTo(2 - 0.05);
+  });
+
+  it('applies the gap to the cut length', () => {
+    const [cut] = scheduleNotes([note(60, 0, 4)], sixty, {
+      fromQuarter: 0,
+      rate: 1,
+      toQuarter: 0.2,
+    });
+    expect(cut.endSec).toBeCloseTo(0.2 - 0.02);
+  });
+});

@@ -136,13 +136,14 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
             partId={selection.partId}
             voice={selection.voice}
             audio={audio}
-            onRunStart={(player, fromQuarter, rate) =>
+            onRunStart={(player, fromQuarter, rate, toQuarter) =>
               scoring.startRun({
                 player,
                 notes: selectedNotes(selection),
                 map: buildTempoMap(selection.score.tempos),
                 rate,
                 fromQuarter,
+                toQuarter,
               })
             }
             onRunEnd={(completed) => scoring.endRun(completed)}

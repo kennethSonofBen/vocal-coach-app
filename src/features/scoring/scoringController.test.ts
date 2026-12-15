@@ -333,3 +333,23 @@ describe('VC-013 grace period after a natural end', () => {
     expect(onRunEnd).toHaveBeenCalledTimes(1);
   });
 });
+
+// Additional acceptance-criterion tests (test-writer).
+describe('VC-014 AC startRun: toQuarter', () => {
+  it('passes toQuarter on: notes at or after it are not targets', () => {
+    const onRunEnd = vi.fn();
+    const controller = createScoringController({
+      getLatencyInputs: () => ({ analysisWindowSec: 0 }),
+      getUserOffsetMs: () => 0,
+      onRunEnd,
+    });
+    const p = { positionAtTime: vi.fn((t: number) => (t >= 0 && t <= 2 ? t : undefined)) };
+    controller.startRun({ player: p, notes, map, rate: 1, fromQuarter: 0, toQuarter: 1 });
+    controller.addReading(A4, 0.5);
+    controller.addReading(A4, 1.5); // inside note 1's window, but note 1 is past the range end
+    controller.endRun(true);
+    vi.advanceTimersByTime(1000);
+    expect(onRunEnd.mock.calls[0][0]).toMatchObject({ hits: 1, scorable: 1 });
+    expect(onRunEnd.mock.calls[0][0].judgements).toHaveLength(1);
+  });
+});

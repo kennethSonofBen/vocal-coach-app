@@ -18,6 +18,8 @@ export interface ScoringTarget {
 export interface BuildTargetsOptions {
   rate: number;
   fromQuarter?: number;
+  /** End of the run: onsets at or after it are dropped and target ends are cut to it. */
+  toQuarter?: number;
   /** Ignored time after the onset, in seconds (at most 30% of the target). */
   settleSec?: number;
   /** Ignored time before the end, in seconds (at most 10% of the target). */
@@ -34,19 +36,25 @@ const RELEASE_MAX_FRACTION = 0.1;
 export function buildTargets(
   notes: Note[],
   map: TempoMap,
-  { rate, fromQuarter = 0, settleSec = 0.15, releaseSec = 0.05 }: BuildTargetsOptions,
+  {
+    rate,
+    fromQuarter = 0,
+    toQuarter = Infinity,
+    settleSec = 0.15,
+    releaseSec = 0.05,
+  }: BuildTargetsOptions,
 ): ScoringTarget[] {
   const sounding = notes.filter((n) => n.durationQuarter > 0);
   const onsets = [...new Set(sounding.map((n) => n.startQuarter))].sort((a, b) => a - b);
   const targets: ScoringTarget[] = [];
   onsets.forEach((start, i) => {
-    if (start < fromQuarter) return;
+    if (start < fromQuarter || start >= toQuarter) return;
     const atStart = sounding.filter(
       (n) => n.startQuarter <= start && start < n.startQuarter + n.durationQuarter,
     );
     if (atStart.length === 0) return;
     const lastEnd = Math.max(...atStart.map((n) => n.startQuarter + n.durationQuarter));
-    const end = Math.min(onsets[i + 1] ?? Infinity, lastEnd);
+    const end = Math.min(onsets[i + 1] ?? Infinity, lastEnd, toQuarter);
     const startSec = quarterToSeconds(map, start, rate);
     const endSec = quarterToSeconds(map, end, rate);
     const duration = endSec - startSec;

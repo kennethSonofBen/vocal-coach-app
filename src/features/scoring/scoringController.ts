@@ -30,6 +30,8 @@ export interface StartRunOptions {
   map: TempoMap;
   rate: number;
   fromQuarter: number;
+  /** End of a bar range (VC-014); undefined scores to the end of the part. */
+  toQuarter?: number;
 }
 
 export interface ScoringControllerOptions {
@@ -113,9 +115,10 @@ export function createScoringController({
   };
 
   return {
-    startRun({ player, notes, map, rate, fromQuarter }) {
+    startRun({ player, notes, map, rate, fromQuarter, toQuarter }) {
       flush();
-      run = { player, scorer: createRunScorer(buildTargets(notes, map, { rate, fromQuarter })) };
+      const targets = buildTargets(notes, map, { rate, fromQuarter, toQuarter });
+      run = { player, scorer: createRunScorer(targets) };
       update({ hits: 0, judged: 0, running: true });
     },
     addReading(reading, contextTime) {

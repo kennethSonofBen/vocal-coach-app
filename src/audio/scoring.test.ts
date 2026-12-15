@@ -471,3 +471,18 @@ describe('VC-011 AC latency: latencySeconds', () => {
     ).toBeCloseTo(0.01);
   });
 });
+
+describe('VC-014 buildTargets: toQuarter', () => {
+  it('a range of one 4-note bar gives 4 targets', () => {
+    const notes = Array.from({ length: 12 }, (_, i) => note(60 + i, i, 1));
+    const targets = buildTargets(notes, map120, { rate: 1, fromQuarter: 4, toQuarter: 8 });
+    expect(targets.map((t) => t.startQuarter)).toEqual([4, 5, 6, 7]);
+  });
+
+  it('cuts target ends to toQuarter', () => {
+    const targets = buildTargets([note(60, 0, 4)], map120, { rate: 1, toQuarter: 2 });
+    expect(targets).toHaveLength(1);
+    expect(targets[0].endQuarter).toBe(2);
+    expect(targets[0].judgeToQuarter).toBeLessThan(2);
+  });
+});

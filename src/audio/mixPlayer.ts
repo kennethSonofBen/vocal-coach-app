@@ -276,6 +276,9 @@ export function createMixPlayer(
   const trackGains = new Map<string, GainNodeLike>(); // set while playing
 
   let rate = 1;
+  // End quarter of the current run: the part end, or an earlier range end (VC-014). Kept by
+  // pause/resume and rate changes, and after a natural end until the next play or stop.
+  let runEnd = endQuarter;
   let anchor: PlaybackAnchor | undefined; // set while playing
   // The anchor of a run that ended by itself, so late readings can still be mapped (VC-013).
   let endedAnchor: PlaybackAnchor | undefined;
@@ -332,7 +335,7 @@ export function createMixPlayer(
   };
 
   const currentPosition = () => {
-    if (anchor) return Math.min(positionAt(anchor, map, ctx.currentTime), endQuarter);
+    if (anchor) return Math.min(positionAt(anchor, map, ctx.currentTime), runEnd);
     return pausedQuarter ?? 0;
   };
 
@@ -340,7 +343,7 @@ export function createMixPlayer(
     endTimer = undefined;
     if (!anchor) return;
     const position = positionAt(anchor, map, ctx.currentTime);
-    if (position >= endQuarter) {
+    if (position >= runEnd) {
       finish();
       return;
     }
@@ -349,7 +352,7 @@ export function createMixPlayer(
 
   const armEndTimer = (from: number) => {
     // The timer only triggers the check; the audio clock decides.
-    const remaining = quarterToSeconds(map, endQuarter, rate) - quarterToSeconds(map, from, rate);
+    const remaining = quarterToSeconds(map, runEnd, rate) - quarterToSeconds(map, from, rate);
     const lead = anchor ? Math.max(0, anchor.contextTime - ctx.currentTime) : 0;
     endTimer = setTimeout(checkEnd, (remaining + lead) * 1000 + 20);
   };
@@ -389,7 +392,11 @@ export function createMixPlayer(
         input = chain.input;
       }
       const start = track.mine ? startVoice : startAccompanimentNote;
-      for (const note of scheduleNotes(track.notes, map, { fromQuarter, rate })) {
+      for (const note of scheduleNotes(track.notes, map, {
+        fromQuarter,
+        rate,
+        toQuarter: runEnd,
+      })) {
         voices.push(start(ctx, note, startAt, input));
       }
     }
@@ -416,10 +423,17 @@ export function createMixPlayer(
   };
 
   const player: MixPlayer = {
-    play(fromQuarter) {
+    play(fromQuarter, toQuarter) {
       if (fromQuarter === undefined && anchor) return; // already playing
       void Promise.resolve(ctx.resume()).catch(() => {});
-      startFrom(fromQuarter ?? pausedQuarter ?? 0);
+      const resuming = fromQuarter === undefined && pausedQuarter !== undefined;
+      const from = fromQuarter ?? pausedQuarter ?? 0;
+      if (toQuarter !== undefined && Number.isFinite(toQuarter) && toQuarter > from) {
+        runEnd = Math.min(toQuarter, endQuarter);
+      } else if (!resuming) {
+        runEnd = endQuarter;
+      }
+      startFrom(from);
     },
     pause() {
       if (!anchor) return;
@@ -429,6 +443,7 @@ export function createMixPlayer(
     },
     stop() {
       endedAnchor = undefined;
+      runEnd = endQuarter;
       if (!anchor && pausedQuarter === undefined && draining.length === 0) return;
       silence();
       pausedQuarter = undefined;
@@ -449,7 +464,7 @@ export function createMixPlayer(
       const from = anchor ?? endedAnchor;
       if (!from || contextTime < from.contextTime) return undefined;
       const position = positionAt(from, map, contextTime);
-      return position > endQuarter ? undefined : position;
+      return position > runEnd ? undefined : position;
     },
     isPlaying: () => anchor !== undefined,
     isPaused: () => pausedQuarter !== undefined,
