@@ -6,10 +6,10 @@ The last step of every backlog item. After the reviewer approves an item and `ac
 
 Rules the `planner` applies when estimating. Each names the evidence; the `retro` agent keeps the list current.
 
-1. **Planning runs:** estimate 40k, and 50k when the item threads through four or more existing modules or the planner must take decisions without the owner. Planner runs averaged 41k across 12 items (28-55k) and never came in under 28k, whatever the item's size (VC-007 to VC-019; VC-014 53k, VC-018 46k, VC-019 55k against 50k).
-2. **Browser-API work tested through a hand-written fake** (Web Audio, `getUserMedia`, `AudioWorklet`): add 25% to the implementer and test-writer estimates (VC-008 +24%, VC-009 +28%, VC-011 +24%).
-3. **Integration with shared components** (`App`, `PlaybackControls`, the player or the scoring controller): add 40% to the implementer and test-writer, even for "one-parameter" changes. Items that crossed them ran +37% to +61% (VC-012, VC-013, VC-014, VC-017); self-contained items came within 11% (VC-010, VC-015). This also applies when a parser or data-model change alters what existing fixtures produce, so that the shared components' tests must change even though their code doesn't: VC-019 ran implementer +43% and test-writer +31% with this rule left out. Use this instead of rule 2 when both apply.
-4. **Budget a fix round, not generic slack,** for timing-sensitive code or rule-heavy logic (player timing, loop and scoring state machines, repeat and jump rules): 40k for an implementer fix plus a re-review. 3 of 10 items that logged every run needed one (VC-013 56k, VC-018 43k, VC-014 22k plus a longer review), and 10-20k slack never covered it. It is a budget, not a forecast: VC-019 needed no fix round, and the unused 40k covered the build roles' overrun.
+1. **Planning runs:** estimate 40k, and 50k when the item threads through four or more existing modules or the planner must take decisions without the owner. Planner runs averaged 41k across 13 items (28-55k) and never came in under 28k, whatever the item's size (VC-007 to VC-020; VC-014 53k, VC-018 46k, VC-019 55k and VC-020 46k against 50k).
+2. **Browser-API work tested through a hand-written fake** (Web Audio, `getUserMedia`, `AudioWorklet`): add 25% to the implementer and test-writer estimates (VC-008 +24%, VC-009 +28%, VC-011 +24%). This also covers IndexedDB, `crypto.subtle` and download helpers: VC-020's two build roles came in at 131k against 135k with the uplift (+21% over the base). Judge the two roles together: the implementer may write smoke and e2e tests itself, which moves cost between them (VC-020 implementer -21%, test-writer +17%).
+3. **Integration with shared components** (`App`, `PlaybackControls`, the player or the scoring controller): add 40% to the implementer and test-writer, even for "one-parameter" changes. Items that crossed them ran +37% to +61% (VC-012, VC-013, VC-014, VC-017); self-contained items came within 11% (VC-010, VC-015, VC-020). `ScorePicker` on its own does not count as shared (VC-015, VC-020). This also applies when a parser or data-model change alters what existing fixtures produce, so that the shared components' tests must change even though their code doesn't: VC-019 ran implementer +43% and test-writer +31% with this rule left out. Use this instead of rule 2 when both apply.
+4. **Budget a fix round, not generic slack,** for timing-sensitive playback and scoring code or rule-heavy logic (player timing, loop and scoring state machines, repeat and jump rules): 40k for an implementer fix plus a re-review. 3 of 12 items that logged every run needed one (VC-013 56k, VC-018 43k, VC-014 22k plus a longer review), and 10-20k slack never covered it. It is a budget, not a forecast: VC-019 needed none, and the unused 40k covered the build roles' overrun. Don't extend it to async cancel guards in one self-contained component: VC-020 budgeted 40k for stale-result bugs across hashing, store lookup and fetch, was approved first time, and the unused budget was its whole -20%.
 5. **Minimum per role:** planner 30k, implementer 45k, test-writer 40k, reviewer 30k, so about 150k for the smallest feature. Estimates of 15-20k for a role ran 50-100% over (VC-009, VC-017).
 6. **Scope added after the estimate:** re-estimate each affected role from the split, don't add a flat amount (VC-008). The same goes for a flaky test left by an earlier item: fixing it lands on the next item's test-writer, so add it to that item's estimate (VC-012).
 7. **CI or config-only items:** estimate ~65k for one workflow file plus a failure-path check, not 90k (VC-016).
@@ -34,13 +34,31 @@ Rules the `planner` applies when estimating. Each names the evidence; the `retro
 | VC-017    |      110 |      166 |     +51% |
 | VC-018    |      160 |      244 |     +53% |
 | VC-019    |      260 |      263 |      +1% |
-| **Total** | **2355** | **2903** | **+23%** |
+| VC-020    |      265 |      213 |     -20% |
+| **Total** | **2620** | **3116** | **+19%** |
 
 By role, for the nine overnight items (VC-009 to VC-018), which logged every run: planner 180k estimated against 365k actual (+103%), implementer 510k against 635k (+25%), test-writer 415k against 575k (+39%), reviewer 285k against 330k (+16%), fix rounds 0 against 120k, slack 110k against 0.
 
 ## Entries
 
 Newest first. The nine entries from VC-009 to VC-018 were written in one pass after the overnight run, from each item's run log; those planners estimated before this file existed, so they applied no rules. The four older entries were written when this step was added, when only planner runs were logged per role.
+
+### VC-020: Save scanned scores so they don't need rescanning
+
+Estimate 265k, actual 213k (-20%).
+
+| Role                 | Estimate | Actual | Notes                                                      |
+| -------------------- | -------: | -----: | ---------------------------------------------------------- |
+| planner              |       50 |     46 | decided keys, cap, hash reuse and failure behaviour alone  |
+| implementer          |       70 |     55 | one run; also wrote smoke tests and both e2e tests         |
+| test-writer          |       65 |     76 | 75 unit tests, 2 more e2e incl. real IndexedDB in Chromium |
+| reviewer             |       40 |     37 | approved first time, 4 non-blocking notes                  |
+| implementer (fix)    |       25 |      0 | not needed                                                 |
+| reviewer (re-review) |       15 |      0 | not needed                                                 |
+
+**Why:** the whole underrun is the unused 40k fix round, which rule 4 was stretched to cover (async cancel guards across hashing, store lookup and fetch in `ScorePicker`). Without it the estimate was 225k, 5% over the actual. The build roles came in on estimate together (131k against 135k with rule 2's uplift). The cost moved from the implementer to the test-writer because the implementer wrote smoke tests and both e2e tests itself (commit `da8f3fd`), and the test-writer then added an 845-line acceptance suite and a real IndexedDB contract test (`12dbac5`). The spec didn't change after the estimate.
+
+**Lesson:** keep the fix round for timing-sensitive playback and scoring code and rule-heavy logic; async cancel guards in one self-contained component didn't need one (calibration rules 2, 3 and 4 updated).
 
 ### VC-019: Split two-voice staves into separate parts
 
