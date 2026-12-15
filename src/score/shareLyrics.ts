@@ -1,8 +1,9 @@
 // Lyric sharing between hymn voices (VC-030): a voice of a two-voice staff with few or no words
 // borrows them from the other voice on its staff, else from the staff above, matched to its own
-// notes by onset time. Works on the written score, before `splitVoiceParts` and `unrollScore`.
-// Pure: no React, no DOM.
-import { splitVoicesOf } from './splitVoices.ts';
+// notes by onset time. Works on the written score, before `splitVoiceParts` and `unrollScore`:
+// the voices are the halves of `staffHalves` (VC-019 voices or VC-032 chord halves), and borrowed
+// lyrics go on the written notes the halves are copied from. Pure: no React, no DOM.
+import { staffHalfSources, type SourcedNote } from './splitVoices.ts';
 import type { Lyric, Measure, Note, Score } from './types.ts';
 
 /** A voice borrows when it has fewer than this share of the donor's syllables. */
@@ -13,6 +14,8 @@ export const MIN_DONOR_SYLLABLES = 4;
 interface VoiceNotes {
   /** Sounding notes of the voice, by `startQuarter`, then note order. */
   notes: Note[];
+  /** The written note each of `notes` comes from. */
+  sources: Map<Note, Note>;
   /** Syllable count from the voice's own lyrics. */
   count: number;
 }
@@ -26,11 +29,12 @@ function syllableCount(notes: Note[]): number {
   return starts.size;
 }
 
-function voiceNotes(notes: Note[], voice: string): VoiceNotes {
-  const own = notes.filter((n) => n.voice === voice);
+function voiceNotes(half: SourcedNote[]): VoiceNotes {
+  const own = half.map((x) => x.note);
   // Array.prototype.sort is stable, so equal starts keep note order.
   const sounding = own.filter(isSounding).sort((a, b) => a.startQuarter - b.startQuarter);
-  return { notes: sounding, count: syllableCount(own) };
+  const sources = new Map(half.map((x) => [x.note, x.source]));
+  return { notes: sounding, sources, count: syllableCount(own) };
 }
 
 const borrows = (receiver: VoiceNotes, donor: VoiceNotes) =>
@@ -73,11 +77,14 @@ function matchLyrics(
         syllables[i + 1]?.note.startQuarter ?? Infinity,
         measureEnd(measures, note),
       );
-      const target = receiver.notes.find((n) => n.startQuarter >= start && n.startQuarter < end);
-      if (!target || target.lyrics.some((l) => l.verse === verse)) return;
+      const found = receiver.notes.find((n) => n.startQuarter >= start && n.startQuarter < end);
+      if (!found || found.lyrics.some((l) => l.verse === verse)) return;
+      // A note given to both halves has one source: add the verse to it once.
+      const target = receiver.sources.get(found) ?? found;
+      const list = added.get(target);
+      if (list?.some((l) => l.verse === verse)) return;
       const copy: Lyric = { verse: lyric.verse, text: lyric.text };
       if (lyric.syllabic !== undefined) copy.syllabic = lyric.syllabic;
-      const list = added.get(target);
       if (list) list.push(copy);
       else added.set(target, [copy]);
     });
@@ -85,16 +92,13 @@ function matchLyrics(
 }
 
 /**
- * Lets a voice of a splitting part (see `splitVoicesOf`) with few or no words borrow them from the
+ * Lets a voice of a splitting part (see `staffHalves`) with few or no words borrow them from the
  * other voice of its part, else from the richer voice of the splitting part directly above.
  * Returns the same object when no voice borrows; otherwise only the notes that gain lyrics (and
  * their parts) are new objects.
  */
 export function shareLyrics(score: Score): Score {
-  const voices = score.parts.map((part) => {
-    const split = splitVoicesOf(part);
-    return split?.map((voice) => voiceNotes(part.notes, voice));
-  });
+  const voices = score.parts.map((part) => staffHalfSources(part)?.map(voiceNotes));
 
   const added = new Map<Note, Lyric[]>();
   voices.forEach((pair, i) => {
