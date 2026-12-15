@@ -20,3 +20,6 @@ VC-023,Run summary screen,idea,P3,,,,,"From the redesign mockup: after a run, hi
 VC-024,Calibrate mic latency,idea,P2,,,,,"Measure the delay between playback and mic input so scoring lines up sung pitch with the right note"
 VC-025,Fix layout shift when status pills appear,idea,P2,,,,,"Bug: elements that pop up during a run, such as the On pitch/Off pitch pill, push the rest of the page down. Reserve their space or overlay them so nothing else moves. Found in VC-022: Pitch card grows ~67px between No pitch detected and a reading; Scoring card swings 220-266px during a run"
 VC-026,Give the singer their first note,idea,P2,,,,,"Play or show the starting pitch of the selected part before it begins, so the singer can find their first note"
+VC-027,Show the lyrics during playback,idea,P2,,,,,"Show the words of the selected part in time with playback, highlighting the current syllable (lyrics are already parsed in VC-007)"
+VC-028,Playback voices sing the words,idea,P3,,,,,"Synthesised parts sing the lyrics instead of a plain tone; separate from VC-027 and likely needs research into in-browser singing synthesis"
+VC-029,Analyse my singing and give advice,idea,P2,,,,,"After a run, analyse pitch accuracy, tendencies (e.g. flat on high notes, late entries, unsteady long notes) and give practical advice"
