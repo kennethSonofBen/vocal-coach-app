@@ -72,6 +72,7 @@ export interface ScoringController {
   getLane(): LaneData | undefined;
   /** The playhead: the running run's player position, with no latency correction. */
   positionAtTime(contextTime: number): number | undefined;
+  /** Drops the lane data and notifies subscribers (the snapshot is unchanged). */
   clearLane(): void;
 }
 
@@ -209,7 +210,10 @@ export function createScoringController({
     getLane: () => lane,
     positionAtTime: (contextTime) => run?.player.positionAtTime(contextTime),
     clearLane() {
+      if (!lane) return;
       lane = undefined;
+      // The snapshot doesn't change, so the lane and lyrics need their own notification.
+      for (const listener of [...listeners]) listener();
     },
   };
 }

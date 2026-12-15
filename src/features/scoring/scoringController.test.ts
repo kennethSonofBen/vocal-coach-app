@@ -436,4 +436,34 @@ describe('VC-022 lane data', () => {
     expect(controller.getLane()).toBeUndefined();
     expect(controller.getSnapshot()).toBe(snap);
   });
+
+  it('clearLane with a lane notifies every subscriber once and keeps the snapshot (VC-034)', () => {
+    const { controller, listener, start } = setup();
+    const other = vi.fn();
+    controller.subscribe(other);
+    start();
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    const snap = controller.getSnapshot();
+    listener.mockClear();
+    other.mockClear();
+    controller.clearLane();
+    expect(controller.getLane()).toBeUndefined();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toBe(snap);
+  });
+
+  it('clearLane without a lane notifies no subscriber (VC-034)', () => {
+    const { controller, listener, start } = setup();
+    controller.clearLane();
+    expect(listener).not.toHaveBeenCalled();
+    start();
+    controller.endRun(false);
+    controller.clearLane();
+    listener.mockClear();
+    controller.clearLane();
+    expect(controller.getLane()).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+  });
 });

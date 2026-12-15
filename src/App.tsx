@@ -224,6 +224,11 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                   })
                 }
                 onRunEnd={(completed) => scoring.endRun(completed)}
+                onStop={() => {
+                  // A pass in its grace period (Stop in a loop gap) is reported first.
+                  scoring.flush();
+                  scoring.clearLane();
+                }}
                 mixOverride={mixOverride}
               />
             )}

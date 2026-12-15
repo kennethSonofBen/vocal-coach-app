@@ -83,3 +83,32 @@ test('lane colours: accent playhead on the lane background', async ({ page }) =>
   await expect(page.locator('.pitch-lane__playhead')).toHaveCSS('stroke', 'rgb(245, 184, 65)');
   await expect(page.locator('.pitch-lane')).toHaveCSS('background-color', 'rgb(18, 22, 42)');
 });
+
+test('VC-034: Stop resets the lane to 4 upcoming bars, no trace, playhead as before Play', async ({
+  page,
+}) => {
+  await page.addInitScript(micPlays, 440);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  const pitch = page.getByRole('region', { name: 'Pitch' });
+  await expect(pitch).toBeVisible({ timeout: 3000 });
+  await page.getByLabel('Open score').setInputFiles(FIXTURE);
+  await expect(page.getByRole('region', { name: 'Scoring' })).toContainText(
+    'Play with the microphone on to be scored.',
+    { timeout: 5000 },
+  );
+  // Loop: Stop lands mid-pass or in a gap, and both must reset.
+  await page.getByRole('checkbox', { name: 'Loop' }).check();
+  const playhead = pitch.locator('.pitch-lane__playhead');
+  const before = await playhead.getAttribute('x1');
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(pitch.locator('.pitch-lane__bar[data-status="hit"]').first()).toBeVisible({
+    timeout: 5000,
+  });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(pitch.locator('.pitch-lane__bar[data-status="upcoming"]')).toHaveCount(4);
+  await expect(pitch.locator('.pitch-lane__bar')).toHaveCount(4);
+  await expect(pitch.locator('.pitch-lane__trace')).toHaveCount(0);
+  await expect(pitch.locator('.pitch-lane__dot')).toHaveCount(0);
+  await expect(playhead).toHaveAttribute('x1', before!);
+});

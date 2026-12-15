@@ -59,6 +59,8 @@ export function PitchLane({
   const { running } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [mode] = useState<LaneMode>(() => (reducedMotion() ? 'page' : 'scroll'));
   const [view, setView] = useState<View>({ lane: undefined, position: undefined });
+  // Read as an external store, so clearing the lane (Stop, VC-034) redraws the preview.
+  const lane = useSyncExternalStore(controller.subscribe, controller.getLane);
 
   // One render per animation frame while a run is running; no frame is requested otherwise.
   useEffect(() => {
@@ -84,7 +86,6 @@ export function PitchLane({
   const width = useMemo(() => laneWidth(measures), [measures]);
   const labels = useMemo(() => pitchLabels(midis, range), [midis, range]);
 
-  const lane = controller.getLane();
   let position: number;
   let bars;
   let newest;

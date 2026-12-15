@@ -42,6 +42,8 @@ export interface PlaybackControlsProps {
   /** A run ends: `true` when the part (or bar range) played to its end; `false` on Stop, part or
    * voice change or unmount. */
   onRunEnd?: (completed: boolean) => void;
+  /** The Stop button was clicked (playing, paused or in a loop gap), after `onRunEnd(false)`. */
+  onStop?: () => void;
   /** Mix values set from outside (progressive mode): while set, the Mix sliders are disabled
    * and show these values. */
   mixOverride?: MixOverride;
@@ -138,6 +140,7 @@ export function PlaybackControls({
   audio,
   onRunStart,
   onRunEnd,
+  onStop,
   mixOverride,
   playTone = playReferenceTone,
 }: PlaybackControlsProps) {
@@ -409,6 +412,7 @@ export function PlaybackControls({
     setStatus('stopped');
     setBar(undefined);
     endRun(false);
+    onStop?.();
   };
 
   const handleLoop = (on: boolean) => {
