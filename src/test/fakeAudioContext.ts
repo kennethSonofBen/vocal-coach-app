@@ -110,6 +110,9 @@ export class FakeAnalyser extends FakeAudioNode {
 export class FakeAudioContext {
   currentTime = 0;
   sampleRate = 48000;
+  /** Unset by default, like browsers that do not report them. */
+  outputLatency?: number;
+  baseLatency?: number;
   readonly destination = new FakeAudioNode('destination');
   readonly oscillators: FakeOscillator[] = [];
   readonly gains: FakeGain[] = [];

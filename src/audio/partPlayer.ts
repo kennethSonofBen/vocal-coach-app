@@ -61,6 +61,9 @@ export interface PartPlayer {
   stop(): void;
   setRate(rate: number): void;
   positionQuarter(): number;
+  /** Score quarter at AudioContext time `contextTime`; `undefined` when not playing, during the
+   * lead-in before the first note, or past the end of the part. */
+  positionAtTime(contextTime: number): number | undefined;
   isPlaying(): boolean;
   isPaused(): boolean;
   /** Called once when playback reaches the end of the part by itself. */
@@ -239,6 +242,11 @@ export function createPartPlayer(ctx: AudioContextLike, score: Score, partId: st
       startFrom(position);
     },
     positionQuarter: currentPosition,
+    positionAtTime(contextTime) {
+      if (!anchor || contextTime < anchor.contextTime) return undefined;
+      const position = positionAt(anchor, map, contextTime);
+      return position > endQuarter ? undefined : position;
+    },
     isPlaying: () => anchor !== undefined,
     isPaused: () => pausedQuarter !== undefined,
   };

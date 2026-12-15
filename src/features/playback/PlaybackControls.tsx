@@ -19,6 +19,10 @@ export interface PlaybackControlsProps {
   /** Shared AudioContext (used on the first Play, never closed here). Without it the controls
    * create their own context and close it on unmount. */
   audio?: AudioContextHolder<AudioContextLike & Closable>;
+  /** A run starts: Play from stopped. Pause/Resume and tempo changes stay in the same run. */
+  onRunStart?: (player: PartPlayer, fromQuarter: number, rate: number) => void;
+  /** A run ends: `true` when the part played to its end; `false` on Stop, part change or unmount. */
+  onRunEnd?: (completed: boolean) => void;
 }
 
 type Status = 'stopped' | 'playing' | 'paused';
@@ -38,6 +42,8 @@ export function PlaybackControls({
   partId,
   createPlayer = createPartPlayer,
   audio,
+  onRunStart,
+  onRunEnd,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
@@ -46,6 +52,11 @@ export function PlaybackControls({
   // Only a context the controls created themselves (no `audio` holder) is kept and closed here.
   const ctxRef = useRef<(AudioContextLike & Closable) | undefined>(undefined);
   const playerRef = useRef<PartPlayer | undefined>(undefined);
+  const runningRef = useRef(false);
+  const onRunEndRef = useRef(onRunEnd);
+  useEffect(() => {
+    onRunEndRef.current = onRunEnd;
+  });
 
   // A new score or part starts in the stopped state (the effect below stops the old player).
   if (shown.score !== score || shown.partId !== partId) {
@@ -58,6 +69,10 @@ export function PlaybackControls({
     return () => {
       playerRef.current?.stop();
       playerRef.current = undefined;
+      if (runningRef.current) {
+        runningRef.current = false;
+        onRunEndRef.current?.(false);
+      }
     };
   }, [score, partId]);
 
@@ -88,6 +103,12 @@ export function PlaybackControls({
   const getContext = (): AudioContextLike =>
     audio?.get() ?? (ctxRef.current ??= new AudioContext());
 
+  const endRun = (completed: boolean) => {
+    if (!runningRef.current) return;
+    runningRef.current = false;
+    onRunEnd?.(completed);
+  };
+
   const getPlayer = (): PartPlayer => {
     if (playerRef.current) return playerRef.current;
     const player = createPlayer(getContext(), score, partId);
@@ -96,6 +117,10 @@ export function PlaybackControls({
       if (playerRef.current !== player) return;
       setStatus('stopped');
       setBar(undefined);
+      if (runningRef.current) {
+        runningRef.current = false;
+        onRunEndRef.current?.(true);
+      }
     };
     playerRef.current = player;
     return player;
@@ -107,9 +132,13 @@ export function PlaybackControls({
       player.pause();
       setStatus('paused');
     } else {
-      void getContext().resume();
+      void Promise.resolve(getContext().resume()).catch(() => {});
       player.play();
       setStatus('playing');
+      if (status === 'stopped') {
+        runningRef.current = true;
+        onRunStart?.(player, 0, rate);
+      }
     }
     setBar(barAt(score, player.positionQuarter()));
   };
@@ -118,6 +147,7 @@ export function PlaybackControls({
     playerRef.current?.stop();
     setStatus('stopped');
     setBar(undefined);
+    endRun(false);
   };
 
   const handleTempo = (percent: number) => {

@@ -45,6 +45,7 @@ function fakePlayer() {
     }),
     setRate: vi.fn((r: number) => void calls.push(`setRate ${r}`)),
     positionQuarter: () => position,
+    positionAtTime: () => position,
     isPlaying: () => false,
     isPaused: () => false,
     onEnded: undefined as (() => void) | undefined,
@@ -419,5 +420,167 @@ describe('AC12 (VC-010): optional shared AudioContext holder', () => {
     expect(contexts).toHaveLength(1);
     unmount();
     expect(contexts[0].closed).toBe(true);
+  });
+});
+
+describe('VC-011: run events', () => {
+  const renderRun = (player = fakePlayer()) => {
+    const onRunStart = vi.fn();
+    const onRunEnd = vi.fn();
+    const props = { createPlayer: () => player, onRunStart, onRunEnd };
+    const view = render(<PlaybackControls score={score} partId="P1" {...props} />);
+    const rerenderWith = (s: Score, partId: string) =>
+      view.rerender(<PlaybackControls score={s} partId={partId} {...props} />);
+    return { player, onRunStart, onRunEnd, unmount: view.unmount, rerenderWith };
+  };
+
+  it('Play starts a run; Pause, Resume and tempo changes do not; Stop ends it', () => {
+    const { player, onRunStart, onRunEnd } = renderRun();
+    fireEvent.change(screen.getByLabelText('Tempo'), { target: { value: '80' } });
+    click('Play');
+    expect(onRunStart).toHaveBeenCalledTimes(1);
+    expect(onRunStart).toHaveBeenCalledWith(player, 0, 0.8);
+    click('Pause');
+    click('Resume');
+    fireEvent.change(screen.getByLabelText('Tempo'), { target: { value: '60' } });
+    expect(onRunStart).toHaveBeenCalledTimes(1);
+    expect(onRunEnd).not.toHaveBeenCalled();
+    click('Stop');
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(false);
+    click('Play');
+    expect(onRunStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('the player ending by itself ends the run as completed', () => {
+    const { player, onRunEnd } = renderRun();
+    click('Play');
+    act(() => player.onEnded?.());
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('a part change or unmount during a run ends it as not completed', () => {
+    const first = renderRun();
+    click('Play');
+    first.rerenderWith(score, 'P2');
+    expect(first.onRunEnd).toHaveBeenCalledExactlyOnceWith(false);
+    first.unmount();
+    expect(first.onRunEnd).toHaveBeenCalledTimes(1); // no run was active
+
+    const second = renderRun();
+    click('Play');
+    click('Pause');
+    second.unmount();
+    expect(second.onRunEnd).toHaveBeenCalledExactlyOnceWith(false);
+  });
+});
+
+// Additional acceptance-criterion tests (test-writer).
+describe('VC-011 AC playback events', () => {
+  it('AC events: Play from stopped at default tempo → onRunStart(player, 0, 1) once', () => {
+    const player = fakePlayer();
+    const onRunStart = vi.fn();
+    render(
+      <PlaybackControls
+        score={score}
+        partId="P1"
+        createPlayer={() => player}
+        onRunStart={onRunStart}
+      />,
+    );
+    click('Play');
+    expect(onRunStart).toHaveBeenCalledExactlyOnceWith(player, 0, 1);
+  });
+
+  it('AC events: a natural end then Play starts a new run; nothing ends twice', () => {
+    const player = fakePlayer();
+    const onRunStart = vi.fn();
+    const onRunEnd = vi.fn();
+    const { unmount } = render(
+      <PlaybackControls
+        score={score}
+        partId="P1"
+        createPlayer={() => player}
+        onRunStart={onRunStart}
+        onRunEnd={onRunEnd}
+      />,
+    );
+    click('Play');
+    act(() => player.onEnded?.());
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(true);
+    expect(button('Play')).toBeInTheDocument();
+    click('Play');
+    expect(onRunStart).toHaveBeenCalledTimes(2);
+    click('Stop');
+    expect(onRunEnd).toHaveBeenLastCalledWith(false);
+    expect(onRunEnd).toHaveBeenCalledTimes(2);
+    unmount(); // no run active any more
+    expect(onRunEnd).toHaveBeenCalledTimes(2);
+  });
+
+  it('AC events: loading a different score during a run ends it with false', () => {
+    const player = fakePlayer();
+    const onRunEnd = vi.fn();
+    const { rerender } = render(
+      <PlaybackControls
+        score={score}
+        partId="P1"
+        createPlayer={() => player}
+        onRunEnd={onRunEnd}
+      />,
+    );
+    click('Play');
+    rerender(
+      <PlaybackControls
+        score={{ ...score }}
+        partId="P1"
+        createPlayer={() => player}
+        onRunEnd={onRunEnd}
+      />,
+    );
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('AC events: pausing then stopping ends the run once with false', () => {
+    const player = fakePlayer();
+    const onRunEnd = vi.fn();
+    const onRunStart = vi.fn();
+    render(
+      <PlaybackControls
+        score={score}
+        partId="P1"
+        createPlayer={() => player}
+        onRunStart={onRunStart}
+        onRunEnd={onRunEnd}
+      />,
+    );
+    click('Play');
+    click('Pause');
+    click('Stop');
+    expect(onRunEnd).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onRunStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('AC events: the latest onRunEnd prop is used when the player ends', () => {
+    const player = fakePlayer();
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(
+      <PlaybackControls score={score} partId="P1" createPlayer={() => player} onRunEnd={first} />,
+    );
+    click('Play');
+    rerender(
+      <PlaybackControls score={score} partId="P1" createPlayer={() => player} onRunEnd={second} />,
+    );
+    act(() => player.onEnded?.());
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('AC events: without run callbacks the controls still work', () => {
+    const player = fakePlayer();
+    render(<PlaybackControls score={score} partId="P1" createPlayer={() => player} />);
+    click('Play');
+    act(() => player.onEnded?.());
+    expect(button('Play')).toBeInTheDocument();
   });
 });

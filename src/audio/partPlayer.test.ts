@@ -489,3 +489,35 @@ describe('AC player: end of playback', () => {
     expect(ctx.noteOscillators()).toHaveLength(0);
   });
 });
+
+describe('VC-011: positionAtTime', () => {
+  it('is undefined before play, during the lead-in, when paused or stopped, and past the end', () => {
+    const ctx = new FakeAudioContext();
+    const player = createPartPlayer(ctx, score, 'P'); // 60 BPM, ends at quarter 4
+    expect(player.positionAtTime(0)).toBeUndefined();
+    player.play();
+    expect(player.positionAtTime(LEAD_SEC / 2)).toBeUndefined();
+    expect(player.positionAtTime(LEAD_SEC)).toBe(0);
+    expect(player.positionAtTime(LEAD_SEC + 1.5)).toBeCloseTo(1.5);
+    expect(player.positionAtTime(LEAD_SEC + 4)).toBeCloseTo(4);
+    expect(player.positionAtTime(LEAD_SEC + 4.5)).toBeUndefined();
+    ctx.advance(LEAD_SEC + 1);
+    player.pause();
+    expect(player.positionAtTime(ctx.currentTime)).toBeUndefined();
+    player.play();
+    expect(player.positionAtTime(ctx.currentTime + LEAD_SEC)).toBeCloseTo(1);
+    player.stop();
+    expect(player.positionAtTime(ctx.currentTime + LEAD_SEC)).toBeUndefined();
+  });
+
+  it('follows a rate change from the new anchor', () => {
+    const ctx = new FakeAudioContext();
+    const player = createPartPlayer(ctx, score, 'P');
+    player.play();
+    ctx.advance(LEAD_SEC + 1);
+    player.setRate(0.5);
+    const anchor = ctx.currentTime + LEAD_SEC;
+    expect(player.positionAtTime(anchor)).toBeCloseTo(1);
+    expect(player.positionAtTime(anchor + 1)).toBeCloseTo(1.5);
+  });
+});

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 import { stubAnimationFrames } from './test/animationFrames.ts';
@@ -6,6 +7,7 @@ import { FakeAudioContext } from './test/fakeAudioContext.ts';
 import { FakeMediaStream } from './test/fakeMediaStream.ts';
 import { sine } from './test/signals.ts';
 import fixture from './score/fixtures/two-parts.musicxml?raw';
+import fourA4 from '../e2e/fixtures/four-a4.musicxml?raw';
 
 describe('App', () => {
   it('renders the "Vocal Coach" heading', () => {
@@ -182,6 +184,179 @@ describe('App', () => {
       const { unmount } = render(<App createAudioContext={create} />);
       unmount();
       expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('VC-011: scoring', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    /** Mic on (440 Hz) and the four-A4 fixture (240 BPM, 1 s) loaded; it auto-selects. */
+    const setup = async (onRunResult = vi.fn()) => {
+      const stream = new FakeMediaStream();
+      vi.stubGlobal('navigator', {
+        ...navigator,
+        mediaDevices: { getUserMedia: vi.fn().mockResolvedValue(stream.asMediaStream()) },
+      });
+      vi.stubGlobal('isSecureContext', true);
+      const frames = stubAnimationFrames();
+      const ctx = new FakeAudioContext();
+      ctx.outputLatency = 0.02;
+      let renders = 0;
+      render(
+        <Profiler id="app" onRender={() => renders++}>
+          <App
+            createAudioContext={() => ctx as unknown as AudioContext}
+            onRunResult={onRunResult}
+          />
+        </Profiler>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Turn on microphone' }));
+      await screen.findByRole('region', { name: 'Pitch' });
+      fireEvent.change(screen.getByLabelText('Open score'), {
+        target: { files: [new File([fourA4], 'four-a4.musicxml')] },
+      });
+      await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+      ctx.analysers[0].signal = sine(440, ctx.sampleRate);
+      return { ctx, frames, onRunResult, renderCount: () => renders };
+    };
+
+    it('shows the Scoring section below the playback controls', async () => {
+      await setup();
+      const scoring = screen.getByRole('region', { name: 'Scoring' });
+      expect(screen.getByRole('region', { name: 'Playback' }).nextElementSibling).toBe(scoring);
+      expect(scoring).toHaveTextContent('Play with the microphone on to be scored.');
+    });
+
+    it('a sung run to the end reports a completed result through onRunResult', async () => {
+      const { ctx, frames, onRunResult } = await setup();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      while (ctx.currentTime < 1.2) {
+        ctx.advance(1 / 60);
+        frames.runFrame();
+      }
+      act(() => vi.advanceTimersByTime(2000));
+      expect(onRunResult).toHaveBeenCalledTimes(1);
+      expect(onRunResult.mock.calls[0][0]).toMatchObject({
+        hits: 4,
+        scorable: 4,
+        ratio: 1,
+        completed: true,
+      });
+      expect(screen.getByText('Run complete: 4 of 4 notes hit (100%)')).toBeInTheDocument();
+    });
+
+    it('does not re-render on identical pitch frames', async () => {
+      const { ctx, frames, renderCount } = await setup();
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      ctx.advance(0.25); // first note's judged window, after latency
+      frames.runFrame();
+      frames.runFrame();
+      expect(screen.getByText('On pitch')).toBeInTheDocument();
+      const before = renderCount();
+      for (let i = 0; i < 5; i++) {
+        ctx.advance(0.01);
+        frames.runFrame();
+      }
+      expect(renderCount()).toBe(before);
+    });
+
+    /** Runs pitch frames at 60 fps until context time `until`, then lets timers fire onEnded. */
+    const playThrough = (
+      ctx: FakeAudioContext,
+      frames: ReturnType<typeof stubAnimationFrames>,
+      until = 1.2,
+    ) => {
+      while (ctx.currentTime < until) {
+        ctx.advance(1 / 60);
+        frames.runFrame();
+      }
+      act(() => vi.advanceTimersByTime(2000));
+    };
+
+    it('AC e2e-equivalent: an A#4 mic (+100 cents) misses all four A4 notes', async () => {
+      const { ctx, frames, onRunResult } = await setup();
+      ctx.analysers[0].signal = sine(466.16, ctx.sampleRate);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      playThrough(ctx, frames);
+      expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ hits: 0, scorable: 4, ratio: 0, completed: true }),
+      );
+      expect(screen.getByText('Run complete: 0 of 4 notes hit (0%)')).toBeInTheDocument();
+    });
+
+    it('AC App wiring: null readings (silence) are timed with audio.peek().currentTime and score as misses', async () => {
+      const { ctx, frames, onRunResult } = await setup();
+      ctx.analysers[0].signal = new Float32Array(4096); // silence → null readings
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      playThrough(ctx, frames);
+      expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ hits: 0, scorable: 4, completed: true }),
+      );
+    });
+
+    it('AC App wiring: Stop mid-run reports a stopped run through onRunResult', async () => {
+      const { ctx, frames, onRunResult } = await setup();
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      while (ctx.currentTime < 0.6) {
+        ctx.advance(1 / 60);
+        frames.runFrame();
+      }
+      expect(screen.getByRole('region', { name: 'Scoring' })).toHaveTextContent(/Hits: \d of \d/);
+      fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+      expect(onRunResult).toHaveBeenCalledTimes(1);
+      const result = onRunResult.mock.calls[0][0];
+      expect(result.completed).toBe(false);
+      expect(result.scorable).toBeGreaterThan(0);
+      expect(result.scorable).toBeLessThan(4);
+      expect(result.hits).toBe(result.scorable);
+      expect(
+        screen.getByText(`Run stopped: ${result.hits} of ${result.scorable} notes hit (100%)`),
+      ).toBeInTheDocument();
+    });
+
+    it('AC latency input: the adjustment feeds userOffsetMs (500 ms shifts late notes out of the run)', async () => {
+      const { ctx, frames, onRunResult } = await setup();
+      fireEvent.change(screen.getByLabelText('Latency adjustment (ms)'), {
+        target: { value: '500' },
+      });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      playThrough(ctx, frames);
+      const result = onRunResult.mock.calls[0][0];
+      expect(result.completed).toBe(true);
+      expect(result.scorable).toBeLessThan(4);
+    });
+
+    it('AC latency input: after loading a score again, the shown adjustment is the one used', async () => {
+      const { ctx, frames, onRunResult } = await setup();
+      const input = () => screen.getByLabelText('Latency adjustment (ms)');
+      fireEvent.change(input(), { target: { value: '500' } });
+      fireEvent.change(screen.getByLabelText('Open score'), {
+        target: { files: [new File([fourA4], 'four-a4.musicxml')] },
+      });
+      // let the reload finish (onClear + automatic selection)
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      const shown = (input() as HTMLInputElement).value;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      playThrough(ctx, frames, ctx.currentTime + 1.2);
+      const result = onRunResult.mock.calls.at(-1)?.[0];
+      // 0 ms → all four notes scorable; 500 ms → the late notes fall outside the run
+      expect({ shown, allScorable: result.scorable === 4 }).toEqual({
+        shown,
+        allScorable: shown === '0',
+      });
+    });
+
+    it('AC App wiring: the Scoring section is absent until a part is selected', () => {
+      render(<App createAudioContext={() => new FakeAudioContext() as unknown as AudioContext} />);
+      expect(screen.queryByRole('region', { name: 'Scoring' })).not.toBeInTheDocument();
     });
   });
 });
