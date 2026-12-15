@@ -18,3 +18,4 @@ VC-021,Restyle the app to the new visual design,done,P1,,docs/specs/VC-021.md,27
 VC-022,Pitch lane: target notes and sung pitch over time,refined,P2,,docs/specs/VC-022.md,361,,"From the redesign mockup: scrolling lane with the part's notes as bars (hit/missed/coming up) and the sung pitch as a line"
 VC-023,Run summary screen,idea,P3,,,,,"From the redesign mockup: after a run, hit percentage, a note-by-note strip and a shortcut to loop the missed bars"
 VC-024,Calibrate mic latency,idea,P2,,,,,"Measure the delay between playback and mic input so scoring lines up sung pitch with the right note"
+VC-025,Fix layout shift when status pills appear,idea,P2,,,,,"Bug: elements that pop up during a run, such as the On pitch/Off pitch pill, push the rest of the page down. Reserve their space or overlay them so nothing else moves"
