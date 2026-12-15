@@ -268,6 +268,8 @@ function parsePart(part: Element): RawPart {
             chord: isChord,
             lyrics: parseLyrics(el),
           };
+          const stem = childText(el, 'stem');
+          if (stem === 'up' || stem === 'down') note.stem = stem;
           notes.push(note);
           if (ties.has('start')) openTies.set(key, note);
           break;

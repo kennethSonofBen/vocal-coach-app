@@ -7,7 +7,10 @@ import {
   type MixPlayer,
   type MixPlayerOptions,
 } from '../../audio/mixPlayer.ts';
+import { firstNote } from '../../audio/firstNote.ts';
+import { midiToNoteName } from '../../audio/notes.ts';
 import type { AudioContextLike } from '../../audio/partPlayer.ts';
+import { playReferenceTone, type ReferenceTone } from '../../audio/referenceTone.ts';
 import { PROGRESSION_RAMP_SEC } from '../progression/progression.ts';
 import { measureIndexAt } from '../../audio/playbackClock.ts';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
@@ -42,6 +45,8 @@ export interface PlaybackControlsProps {
   /** Mix values set from outside (progressive mode): while set, the Mix sliders are disabled
    * and show these values. */
   mixOverride?: MixOverride;
+  /** Plays the first note on "Hear first note"; tests pass a spy. */
+  playTone?: (ctx: AudioContextLike, midi: number) => ReferenceTone;
 }
 
 export interface MixOverride {
@@ -105,6 +110,19 @@ const PauseIcon = () => (
   </svg>
 );
 
+const SpeakerIcon = () => (
+  <svg className="btn__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path
+      d="M4 9v6h4l5 4V5L8 9zM16 8.5a4.5 4.5 0 0 1 0 7M18.5 6a8 8 0 0 1 0 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 const StopIcon = () => (
   <svg className="btn__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
     <path d="M7 7h10v10H7z" fill="currentColor" />
@@ -121,6 +139,7 @@ export function PlaybackControls({
   onRunStart,
   onRunEnd,
   mixOverride,
+  playTone = playReferenceTone,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
@@ -142,6 +161,8 @@ export function PlaybackControls({
   // Only a context the controls created themselves (no `audio` holder) is kept and closed here.
   const ctxRef = useRef<(AudioContextLike & Closable) | undefined>(undefined);
   const playerRef = useRef<MixPlayer | undefined>(undefined);
+  // The sounding "Hear first note" tone, if any.
+  const toneRef = useRef<ReferenceTone | undefined>(undefined);
   const runningRef = useRef(false);
   const onRunEndRef = useRef(onRunEnd);
   const loopRef = useRef(loop);
@@ -157,6 +178,11 @@ export function PlaybackControls({
   const clearGapTimer = () => {
     clearTimeout(gapTimerRef.current);
     gapTimerRef.current = undefined;
+  };
+
+  const stopTone = () => {
+    toneRef.current?.stop();
+    toneRef.current = undefined;
   };
 
   const setGap = (on: boolean) => {
@@ -197,6 +223,8 @@ export function PlaybackControls({
 
   useEffect(() => {
     return () => {
+      toneRef.current?.stop();
+      toneRef.current = undefined;
       clearTimeout(gapTimerRef.current);
       gapTimerRef.current = undefined;
       inGapRef.current = false;
@@ -258,6 +286,13 @@ export function PlaybackControls({
 
   const rate = tempoPercent / 100;
   const range = resolveBarRange(score.measures, fromBar, toBar);
+  const first = range.ok
+    ? firstNote(
+        selectNotes(part, voice),
+        fromBar.trim() === '' ? 0 : range.fromQuarter,
+        toBar.trim() === '' ? undefined : range.toQuarter,
+      )
+    : undefined;
   const bpm = Math.round(buildTempoMap(score.tempos).segments[0].bpm * rate);
 
   // Created on the first Play click (a user gesture), so autoplay rules are met.
@@ -321,7 +356,16 @@ export function PlaybackControls({
     }
   };
 
+  const handleHearFirstNote = () => {
+    if (!first) return;
+    stopTone();
+    const ctx = getContext();
+    void Promise.resolve(ctx.resume()).catch(() => {});
+    toneRef.current = playTone(ctx, first.midi);
+  };
+
   const handlePlayPause = () => {
+    stopTone();
     const player = getPlayer();
     if (inGapRef.current) {
       if (status === 'playing') {
@@ -416,6 +460,23 @@ export function PlaybackControls({
       <div className="transport__readouts">
         {status !== 'stopped' && !inGap && bar !== undefined && <p>{`Bar ${bar}`}</p>}
         {status !== 'stopped' && loop && pass > 0 && <p>{`Loop ${pass}`}</p>}
+      </div>
+      <div className="transport__first-note">
+        <p>
+          <span className="transport__first-note-label">First note:</span>{' '}
+          <span className="transport__first-note-name">
+            {first ? midiToNoteName(first.midi) : '–'}
+          </span>
+        </p>
+        <button
+          type="button"
+          className="btn btn--secondary"
+          onClick={handleHearFirstNote}
+          disabled={status !== 'stopped' || first === undefined}
+        >
+          <SpeakerIcon />
+          Hear first note
+        </button>
       </div>
       <div className="transport__tempo">
         <label className="field">

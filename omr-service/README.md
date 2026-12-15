@@ -25,16 +25,22 @@ node omr-service/server.mjs
 
 ## Settings
 
-| Variable           | Default                                       | Meaning                                                   |
-| ------------------ | --------------------------------------------- | --------------------------------------------------------- |
-| `PORT`             | `4319`                                        | Port to listen on                                         |
-| `OMR_HOST`         | `127.0.0.1`                                   | Address to listen on (`0.0.0.0` in the Docker image)      |
-| `OMR_COMMAND`      | `audiveris -batch -export -output {out} {in}` | Converter command, split on spaces (no shell)             |
-| `OMR_MAX_MB`       | `20`                                          | Largest upload, in MB (413 above it)                      |
-| `OMR_TIMEOUT_SEC`  | `180`                                         | The converter is killed after this many seconds (504)     |
-| `OMR_ALLOW_ORIGIN` | `*`                                           | `Access-Control-Allow-Origin`; set it to the app's origin |
+| Variable           | Default                                                                                                        | Meaning                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `PORT`             | `4319`                                                                                                         | Port to listen on                                         |
+| `OMR_HOST`         | `127.0.0.1`                                                                                                    | Address to listen on (`0.0.0.0` in the Docker image)      |
+| `OMR_COMMAND`      | `audiveris -batch -constant org.audiveris.omr.image.ImageLoading.pdfResolution=400 -export -output {out} {in}` | Converter command, split on spaces (no shell)             |
+| `OMR_MAX_MB`       | `20`                                                                                                           | Largest upload, in MB (413 above it)                      |
+| `OMR_TIMEOUT_SEC`  | `180`                                                                                                          | The converter is killed after this many seconds (504)     |
+| `OMR_ALLOW_ORIGIN` | `*`                                                                                                            | `Access-Control-Allow-Origin`; set it to the app's origin |
 
 `{in}` and `{out}` are replaced by an input file and an output directory that the service creates in a fresh temp directory (removed after each request). The first `.mxl` written under `{out}` is returned, else the first `.musicxml`/`.xml`. One conversion runs at a time; others get 503.
+
+The default command makes Audiveris read PDFs at 400 dpi instead of its default 300 (the setting affects PDFs only, not PNG or JPEG): at 300 dpi Audiveris misread a tempo crotchet as a whole note, 400 dpi fixed it and takes about twice as long, and 500 dpi and above exceed Audiveris's 20 Mpx image limit.
+
+## Staff labels
+
+Audiveris keeps only the lowest line of a staff label written on two lines, so a hymn-style score labelled "S. A." and "T. B." comes out with parts named "A." and "B.". When the converter also writes its project file `{out}/input.omr` (Audiveris does), the service reads the label lines of each part in the first system of the first page and writes the full label (e.g. "S. A.") into the MusicXML `part-name` and `part-abbreviation` of parts whose label has two or more lines; the app then splits them into Soprano, Alto, Tenor and Bass. Nothing else in the score changes. If there is no `.omr`, nothing to change, or anything in it can't be read, the service returns Audiveris's output unchanged.
 
 ## Security
 

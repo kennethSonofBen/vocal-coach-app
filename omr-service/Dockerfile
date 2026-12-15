@@ -26,7 +26,7 @@ COPY server.mjs ./
 
 ENV PORT=4319 \
   OMR_HOST=0.0.0.0 \
-  OMR_COMMAND="/opt/audiveris/bin/Audiveris -batch -export -output {out} {in}" \
+  OMR_COMMAND="/opt/audiveris/bin/Audiveris -batch -constant org.audiveris.omr.image.ImageLoading.pdfResolution=400 -export -output {out} {in}" \
   JAVA_TOOL_OPTIONS="-Djava.awt.headless=true"
 EXPOSE 4319
 CMD ["node", "server.mjs"]

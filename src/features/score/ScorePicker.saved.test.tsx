@@ -9,7 +9,9 @@ import { ScorePicker } from './ScorePicker.tsx';
 
 const REUSED =
   'Opened your saved scan of this file. To scan it again, remove it from Recent scans.';
-const mxl = () => zipSync({ 'score.musicxml': strToU8(fixture) });
+// A fixed mtime: zipSync stamps the current time, so two calls across a 2 s boundary differ.
+const mxl = () =>
+  zipSync({ 'score.musicxml': strToU8(fixture) }, { mtime: new Date('2000-01-01T00:00:00') });
 const png = (bytes = [0x89, 0x50, 0x4e, 0x47]) =>
   new File([new Uint8Array(bytes)], 'page.png', { type: 'image/png' });
 const scan = (file = png()) =>

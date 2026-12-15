@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Synthetic Audiveris book.xml (structure only, no real score). -->
+<book software-version="5.11.0">
+  <sheet number="1">
+    <page id="1">
+      <system>
+        <part name="A." logical-id="1"/>
+        <part name="B." logical-id="2"/>
+      </system>
+    </page>
+  </sheet>
+</book>

@@ -24,6 +24,8 @@ export interface Note {
   voice: string;
   staff: number;
   chord: boolean;
+  /** Written stem direction; set only for `up` or `down`. */
+  stem?: 'up' | 'down';
   lyrics: Lyric[];
 }
 

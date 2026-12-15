@@ -11,6 +11,7 @@ import {
   type ScanStore,
 } from '../../score/scanStore.ts';
 import type { Score } from '../../score/types.ts';
+import { shareLyrics } from '../../score/shareLyrics.ts';
 import { splitVoiceParts } from '../../score/splitVoices.ts';
 import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
@@ -170,7 +171,7 @@ export function ScorePicker({
       const loaded = await loadScoreFile(file);
       if (load !== loadCount.current) return false;
       // Split before unrolling, so the written and performed scores share part ids.
-      const written = splitVoiceParts(loaded);
+      const written = splitVoiceParts(shareLyrics(loaded));
       const unrolled = unrollScore(written);
       setScore(written);
       setPerformed(unrolled);
