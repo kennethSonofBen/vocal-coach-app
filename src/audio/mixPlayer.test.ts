@@ -257,3 +257,23 @@ describe('positionAtTime after a natural end (VC-013)', () => {
     expect(other.player.positionAtTime(LEAD_SEC + 3.5)).toBeUndefined();
   });
 });
+
+describe('createMixPlayer mineNotes (VC-039: the guide voice stops at a breath)', () => {
+  it("plays mineNotes on the user's track and leaves accompaniment unchanged", () => {
+    const C4 = 261.6256;
+    const full = new FakeAudioContext();
+    createMixPlayer(full, score, 'P2').play();
+    const ctx = new FakeAudioContext();
+    // Tenor's C4 2–4 shortened to 2–3.5, as a breath taken from it would.
+    const mineNotes = [note(55, 0, 1), note(60, 2, 1.5)];
+    createMixPlayer(ctx, score, 'P2', undefined, { mineNotes }).play();
+    const [shortC4] = oscAt(ctx, C4);
+    const [fullC4] = oscAt(full, C4);
+    expect(oscAt(ctx, C4)).toHaveLength(1);
+    expect(shortC4.startTime).toBeCloseTo(fullC4.startTime!);
+    // At 60 BPM, half a beat is 0.5 s: the voice stops that much earlier.
+    expect(shortC4.stopTime!).toBeCloseTo(fullC4.stopTime! - 0.5);
+    // The Soprano accompaniment is unchanged.
+    expect(oscAt(ctx, C5).map((o) => o.stopTime)).toEqual(oscAt(full, C5).map((o) => o.stopTime));
+  });
+});

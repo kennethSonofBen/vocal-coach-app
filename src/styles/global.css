@@ -1057,6 +1057,103 @@ input[type='checkbox'] {
   content: attr(data-label);
 }
 
+/* Breaths (VC-039): a tint over the first beats of each breath, a ’ above it and a "Breathe"
+   pill over the playhead that lights up about a beat before. Glyphs and words come from
+   data-label, so the DOM has no text; everything is an overlay, so nothing moves. */
+.pitch-lane__breath {
+  fill: var(--accent);
+  opacity: 0.12;
+}
+
+.pitch-lane__breath[data-cue='true'] {
+  opacity: 0.24;
+}
+
+/* The ’ sits in the top quarter of its em box: -25% centres the glyph itself on `top`. */
+.pitch-lane__breath-mark {
+  position: absolute;
+  transform: translate(-50%, -25%);
+  font-family: var(--font-body);
+  font-size: calc(var(--lane-label-size) * 1.6);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  opacity: 0.7;
+}
+
+.pitch-lane__breath-mark[data-cue='true'] {
+  opacity: 1;
+}
+
+.pitch-lane__breath-mark::before {
+  content: attr(data-label);
+}
+
+/* Centred on the playhead (470 / 800), just below the row of ’ marks. Both words sit in one
+   grid cell, so the pill is always as wide as the longer one; the border is always there, so
+   switching from the outlined "Breathe next" to the solid "Breathe" changes no size. */
+.pitch-lane__breath-cue {
+  position: absolute;
+  top: calc(100% * 10 / 280 + var(--lane-label-size) * 0.8 + 4px);
+  left: 58.75%;
+  transform: translateX(-50%);
+  display: inline-grid;
+  justify-items: center;
+  padding: 2px 10px;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-body);
+  font-size: var(--lane-label-size);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.pitch-lane__breath-cue::before,
+.pitch-lane__breath-cue::after {
+  grid-area: 1 / 1;
+}
+
+.pitch-lane__breath-cue::before {
+  content: attr(data-label-next);
+}
+
+.pitch-lane__breath-cue::after {
+  content: attr(data-label);
+  visibility: hidden;
+}
+
+/* Pre-cue: outlined and dim, "Breathe next". */
+.pitch-lane__breath-cue[data-phase='next'] {
+  opacity: 0.75;
+}
+
+/* The breath itself: solid, "Breathe". */
+.pitch-lane__breath-cue[data-phase='now'] {
+  opacity: 1;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.pitch-lane__breath-cue[data-phase='now']::before {
+  visibility: hidden;
+}
+
+.pitch-lane__breath-cue[data-phase='now']::after {
+  visibility: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pitch-lane__breath-cue {
+    transition: none;
+  }
+}
+
 .pitch-lane__legend {
   display: flex;
   flex-wrap: wrap;
@@ -1162,6 +1259,20 @@ input[type='checkbox'] {
   color: var(--accent);
   text-decoration: underline 2px;
   text-underline-offset: 4px;
+}
+
+/* A ’ after the syllable sung before a breath (VC-039); brighter while its cue is lit. */
+.lyrics__syllable[data-breath='true']::after {
+  content: '’';
+  margin-left: 0.08em;
+  font-weight: 700;
+  color: var(--accent);
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+.lyrics__syllable[data-breath='true'][data-cue='true']::after {
+  opacity: 1;
 }
 
 /* Scoring card. */
@@ -1646,6 +1757,12 @@ html.fullscreen-lock {
   grid-area: lane;
   height: auto;
   min-height: 0;
+}
+
+/* Breath marks read at a distance: twice the label size, so they are larger than on the
+   normal page at every size (the phone's --fs-label is below its normal label size). */
+.practice[data-fullscreen] .pitch-lane__breath-mark {
+  font-size: calc(var(--fs-label) * 2);
 }
 
 /* Live readout: an overlay at the lane's top right, in a fixed box. */

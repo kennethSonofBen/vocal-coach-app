@@ -27,6 +27,8 @@ export interface Note {
   /** Written stem direction; set only for `up` or `down`. */
   stem?: 'up' | 'down';
   lyrics: Lyric[];
+  /** A breath mark or caesura follows the note (VC-039); set only when there is one. */
+  breathAfter?: true;
 }
 
 export interface Lyric {

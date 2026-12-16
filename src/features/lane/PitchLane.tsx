@@ -13,10 +13,12 @@ import {
   liveBarIndex,
   pitchLabels,
   PLOT_LIMIT,
+  PLOT_TOP,
   previewBars,
   traceSegments,
   type LaneMode,
 } from '../../audio/lane.ts';
+import { breathCuePhase, breathTintEnd, type BreathPoint } from '../../score/breaths.ts';
 import type { Measure, Note } from '../../score/types.ts';
 import type { LaneData, ScoringController } from '../scoring/scoringController.ts';
 
@@ -29,7 +31,11 @@ export interface PitchLaneProps {
   getContextTime: () => number | undefined;
   /** Shown between the lane and its legend (the lyrics, VC-027). */
   children?: ReactNode;
+  /** Where to breathe (VC-039): tints and marks in the lane, and a cue before each one. */
+  breaths?: BreathPoint[];
 }
+
+const NO_BREATHS: BreathPoint[] = [];
 
 const BAR_HEIGHT = 20;
 /** The newest trace point must be this close behind the playhead for the dot to show. */
@@ -55,6 +61,7 @@ export function PitchLane({
   partLabel,
   getContextTime,
   children,
+  breaths = NO_BREATHS,
 }: PitchLaneProps) {
   const { running } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [mode] = useState<LaneMode>(() => (reducedMotion() ? 'page' : 'scroll'));
@@ -110,6 +117,13 @@ export function PitchLane({
     newest !== undefined &&
     newest.midi !== null &&
     position - newest.quarter < DOT_MAX_LAG;
+  // The cue shows only while a run is running (not paused, stopped, in the preview or a gap):
+  // "Breathe next" during the beat before a breath, "Breathe" during the breath itself.
+  const cuePhase = running && !!lane?.running ? breathCuePhase(breaths, position) : undefined;
+  const cue = cuePhase?.index ?? -1;
+  const shownBreaths = breaths
+    .map((point, index) => ({ point, index, end: breathTintEnd(point) }))
+    .filter(({ point, end }) => end > span.from && point.fromQuarter < span.to);
 
   return (
     <div className="pitch-lane-block">
@@ -143,6 +157,21 @@ export function PitchLane({
               y2={PLOT_LIMIT}
             />
           ))}
+          {shownBreaths.map(({ point, index, end }) => {
+            const x = laneX(point.fromQuarter, span);
+            return (
+              <rect
+                key={index}
+                className="pitch-lane__breath"
+                data-source={point.source}
+                data-cue={index === cue ? 'true' : undefined}
+                x={x}
+                y={0}
+                width={laneX(end, span) - x}
+                height={PLOT_LIMIT}
+              />
+            );
+          })}
           {bars.map((bar, i) => {
             if (bar.endQuarter <= span.from || bar.startQuarter >= span.to) return null;
             const x = laneX(bar.startQuarter, span);
@@ -196,7 +225,31 @@ export function PitchLane({
               }}
             />
           ))}
+          {/* The ’ over each breath; the glyph comes from CSS, so the DOM has no text (VC-039). */}
+          {shownBreaths.map(({ point, index, end }) => (
+            <span
+              key={`breath-${index}`}
+              className="pitch-lane__breath-mark"
+              data-label="’"
+              data-cue={index === cue ? 'true' : undefined}
+              style={{
+                left: percent(laneX((point.fromQuarter + end) / 2, span), LANE_WIDTH),
+                top: percent(PLOT_TOP / 2, LANE_HEIGHT),
+              }}
+            />
+          ))}
         </div>
+        {/* Always present when there are breaths, so lighting it moves nothing (VC-039). */}
+        {breaths.length > 0 && (
+          <span
+            className="pitch-lane__breath-cue"
+            data-label="Breathe"
+            data-label-next="Breathe next"
+            data-active={cuePhase ? 'true' : 'false'}
+            data-phase={cuePhase?.phase ?? 'none'}
+            aria-hidden="true"
+          />
+        )}
         {/* HTML, so it stays round on the stretched svg (VC-038). */}
         {showDot && newest?.midi != null && (
           <span

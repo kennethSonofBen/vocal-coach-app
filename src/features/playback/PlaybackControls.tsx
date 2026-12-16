@@ -14,7 +14,7 @@ import { playReferenceTone, type ReferenceTone } from '../../audio/referenceTone
 import { PROGRESSION_RAMP_SEC } from '../progression/progression.ts';
 import { measureIndexAt } from '../../audio/playbackClock.ts';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
-import type { Score } from '../../score/types.ts';
+import type { Note, Score } from '../../score/types.ts';
 import { selectNotes } from '../../score/voices.ts';
 import { resolveBarRange } from './barRange.ts';
 import { formatClock, loopText, rangeTimes } from './transportTime.ts';
@@ -32,6 +32,9 @@ export interface PlaybackControlsProps {
   partId: string;
   /** Voice of the part to play (`note.voice`); undefined plays all voices. */
   voice?: string;
+  /** Notes of the user's own track (the guide voice) instead of the score's: the selected notes
+   * with the breaths cut out (VC-039). Accompaniment tracks are unchanged. */
+  mineNotes?: Note[];
   /** Player factory; tests pass a fake (jsdom has no Web Audio). */
   createPlayer?: CreatePlayer;
   /** Shared AudioContext (used on the first Play, never closed here). Without it the controls
@@ -187,6 +190,7 @@ export function PlaybackControls({
   score,
   partId,
   voice,
+  mineNotes,
   createPlayer = createMixPlayer,
   audio,
   onRunStart,
@@ -421,8 +425,13 @@ export function PlaybackControls({
     const ctx = getContext();
     const moved = Object.entries(mixOverride ? overrideVolumes(mixOverride, trackIds) : volumes);
     const options: MixPlayerOptions | undefined =
-      moved.length > 0
-        ? { gains: Object.fromEntries(moved.map(([id, percent]) => [id, percent / 100])) }
+      moved.length > 0 || mineNotes
+        ? {
+            ...(moved.length > 0 && {
+              gains: Object.fromEntries(moved.map(([id, percent]) => [id, percent / 100])),
+            }),
+            ...(mineNotes && { mineNotes }),
+          }
         : undefined;
     const player = options
       ? createPlayer(ctx, score, partId, voice, options)
