@@ -17,6 +17,7 @@ import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
 import { downloadFile } from './downloadFile.ts';
 import { LyricEditor } from './LyricEditor.tsx';
+import { RevertScanDialog } from './RevertScanDialog.tsx';
 import { ScoreDetailsEditor } from './ScoreDetailsEditor.tsx';
 
 export interface ScorePickerProps {
@@ -40,6 +41,7 @@ const REUSED_NOTICE =
   'Opened your saved scan of this file. To scan it again, remove it from Recent scans.';
 const SAVED_NOTE = 'Your lyric changes are saved.';
 const DETAILS_SAVED_NOTE = 'Your part name and tempo changes are saved.';
+const REVERTED_NOTE = 'Reverted to the original scan.';
 const NOT_SAVED_NOTE =
   'Your changes could not be saved in Recent scans. Use Download .mxl to keep them.';
 
@@ -75,7 +77,8 @@ interface Prepared {
   unrolled: Score;
 }
 
-/** The Recent scans entry of the loaded scan: an edit replaces it. */
+/** The Recent scans entry of the loaded scan: an edit replaces it, keeping the scan's bytes in
+ * `original` (VC-045). */
 type ScanEntry = Omit<SavedScan, 'savedAt'>;
 
 /** The part and voice to select again when an edited scan is shown. */
@@ -87,8 +90,11 @@ interface Keep {
 /** Which editor is open: lyrics (VC-041) or part names and tempo (VC-044). */
 type EditorKind = 'lyrics' | 'details';
 
-/** The outcome of the last edit save: which editor saved, or that saving failed. */
-type SavedState = EditorKind | 'failed';
+/** Which dialog is open: an editor, or the "Revert to scan" confirmation (VC-045). */
+type OpenDialog = EditorKind | 'revert';
+
+/** The outcome of the last save: which editor saved, a revert, or that saving failed. */
+type SavedState = EditorKind | 'reverted' | 'failed';
 
 /** A new Recent scans list to show; undefined `recent` means the list is empty. */
 interface ListUpdate {
@@ -156,12 +162,13 @@ export function ScorePicker({
   const [reusedNotice, setReusedNotice] = useState(false);
   /** The loaded scan's entry (id, name and current bytes), which "Edit lyrics" edits. */
   const [scanEntry, setScanEntry] = useState<ScanEntry>();
-  /** The editor that is open, if any. */
-  const [editing, setEditing] = useState<EditorKind>();
+  /** The dialog that is open, if any. */
+  const [editing, setEditing] = useState<OpenDialog>();
   /** The outcome of the last edit save, shown in the status slot. */
   const [saved, setSaved] = useState<SavedState>();
   const editButton = useRef<HTMLButtonElement>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
+  const revertButton = useRef<HTMLButtonElement>(null);
   const listCount = useRef(0);
   const loadCount = useRef(0);
   const scanAbort = useRef<AbortController>(undefined);
@@ -317,15 +324,13 @@ export function ScorePicker({
     openScanned(scanResultFile(saved.bytes, saved.name), load, saved, reused);
 
   /**
-   * Saves the edited scan in place of its Recent scans entry (save before show, as a scan), then
-   * shows it with the same part and voice selected and the save's outcome in the status slot.
+   * Saves `entry` in place of the loaded scan's Recent scans entry (save before show, as a scan),
+   * then shows it with the same part and voice selected. The status slot shows `state`, or the
+   * alert when the save failed.
    */
-  const saveEdited = async (bytes: Uint8Array, kind: EditorKind) => {
-    if (!scanEntry) return;
+  const replaceEntry = async (entry: ScanEntry, state: Exclude<SavedState, 'failed'>) => {
     const load = ++loadCount.current;
-    const buffer = bytes.slice().buffer;
-    const entry: ScanEntry = { id: scanEntry.id, name: scanEntry.name, bytes: buffer };
-    const file = scanResultFile(buffer, entry.name);
+    const file = scanResultFile(entry.bytes, entry.name);
     const keep = { partId, voice };
     let prepared: Prepared;
     try {
@@ -347,21 +352,43 @@ export function ScorePicker({
       reused: reusedNotice,
       update,
       keep,
-      savedState: update ? kind : 'failed',
+      savedState: update ? state : 'failed',
     });
   };
 
-  /** Closes the editor and returns focus to the button that opened it. */
+  /** Saves an edited scan; the first scan's bytes stay in `original` over later edits. */
+  const saveEdited = (bytes: Uint8Array, kind: EditorKind) => {
+    if (!scanEntry) return;
+    const { id, name, original = scanEntry.bytes } = scanEntry;
+    void replaceEntry({ id, name, bytes: bytes.slice().buffer, original }, kind);
+  };
+
+  /** Puts the scan back as it was scanned: the entry is unedited again (no `original`). */
+  const revertToScan = () => {
+    if (!scanEntry?.original) return;
+    const { id, name, original } = scanEntry;
+    void replaceEntry({ id, name, bytes: original }, 'reverted');
+  };
+
+  /** Closes the dialog and returns focus to the button that opened it. */
   const closeEditor = () => {
-    const opener = editing === 'details' ? detailsButton : editButton;
+    const opener =
+      editing === 'details' ? detailsButton : editing === 'revert' ? revertButton : editButton;
     setEditing(undefined);
     opener.current?.focus();
   };
 
   const saveEditor = (bytes: Uint8Array) => {
-    const kind = editing ?? 'lyrics';
+    const kind = editing === 'details' ? 'details' : 'lyrics';
     closeEditor();
-    void saveEdited(bytes, kind);
+    saveEdited(bytes, kind);
+  };
+
+  /** "Discard edits": focus moves to "Edit details", since "Revert to scan" turns disabled. */
+  const confirmRevert = () => {
+    setEditing(undefined);
+    detailsButton.current?.focus();
+    revertToScan();
   };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -520,7 +547,11 @@ export function ScorePicker({
         ) : (
           saved !== undefined && (
             <p role="status" className="banner banner--info">
-              {saved === 'details' ? DETAILS_SAVED_NOTE : SAVED_NOTE}
+              {saved === 'details'
+                ? DETAILS_SAVED_NOTE
+                : saved === 'reverted'
+                  ? REVERTED_NOTE
+                  : SAVED_NOTE}
             </p>
           )
         )}
@@ -590,6 +621,18 @@ export function ScorePicker({
             >
               Edit details
             </button>
+          )}{' '}
+          {/* Always shown with the editors and only disabled, so the row never changes (VC-045). */}
+          {scanEntry && (
+            <button
+              ref={revertButton}
+              type="button"
+              className="btn btn--secondary"
+              disabled={!scanEntry.original}
+              onClick={() => setEditing('revert')}
+            >
+              Revert to scan
+            </button>
           )}
         </p>
       )}
@@ -656,6 +699,9 @@ export function ScorePicker({
           onSave={saveEditor}
           onClose={closeEditor}
         />
+      )}
+      {score && editing === 'revert' && scanEntry?.original && (
+        <RevertScanDialog onConfirm={confirmRevert} onCancel={closeEditor} />
       )}
       {score && editing === 'lyrics' && scanEntry && (
         <LyricEditor

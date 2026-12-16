@@ -65,6 +65,35 @@ function contract(make: (cap?: number) => ScanStore) {
     expect(await store.get('missing')).toBeUndefined();
   });
 
+  it('VC-045: original round-trips as a copy, and list leaves it out', async () => {
+    const store = make();
+    const original = bytesOf(4, 5, 6);
+    await store.put({ ...scan('a', 1, bytesOf(7, 8, 9)), original });
+    new Uint8Array(original)[0] = 99;
+    const got = (await store.get('a'))!;
+    expect(Array.from(new Uint8Array(got.original!))).toEqual([4, 5, 6]);
+    expect(Array.from(new Uint8Array(got.bytes))).toEqual([7, 8, 9]);
+    new Uint8Array(got.original!)[0] = 42;
+    expect(Array.from(new Uint8Array((await store.get('a'))!.original!))).toEqual([4, 5, 6]);
+    expect(await store.list()).toEqual([{ id: 'a', name: 'name-a', savedAt: 1 }]);
+  });
+
+  it('VC-045: an entry put without original has no original key', async () => {
+    const store = make();
+    await store.put(scan('a', 1));
+    expect(Object.keys((await store.get('a'))!).sort()).toEqual(['bytes', 'id', 'name', 'savedAt']);
+  });
+
+  it('VC-045: a put without original removes an earlier one', async () => {
+    const store = make();
+    await store.put({ ...scan('a', 1), original: bytesOf(4) });
+    await store.put(scan('a', 2, bytesOf(4)));
+    const got = (await store.get('a'))!;
+    expect(got.original).toBeUndefined();
+    expect('original' in got).toBe(false);
+    expect(Array.from(new Uint8Array(got.bytes))).toEqual([4]);
+  });
+
   it('remove deletes an entry and ignores unknown ids', async () => {
     const store = make();
     await store.put(scan('a', 1));
@@ -98,6 +127,34 @@ describe('openIndexedDbScanStore', () => {
     const store = openIndexedDbScanStore(failingFactory())!;
     const calls = [store.list(), store.get('a'), store.put(scan('a', 1)), store.remove('a')];
     for (const call of calls) await expect(call).rejects.toThrow();
+  });
+
+  it('VC-045: still opens version 1 and only creates the scans store keyed by id', async () => {
+    const opens: [string, number | undefined][] = [];
+    const created: [string, IDBObjectStoreParameters | undefined][] = [];
+    const factory = {
+      open: (name: string, version?: number) => {
+        opens.push([name, version]);
+        const request = {
+          error: new Error('stop after upgrade'),
+          result: {
+            createObjectStore: (store: string, options?: IDBObjectStoreParameters) => {
+              created.push([store, options]);
+            },
+          },
+          onupgradeneeded: null,
+          onerror: null,
+        } as unknown as IDBOpenDBRequest;
+        setTimeout(() => {
+          request.onupgradeneeded?.(new Event('upgradeneeded') as IDBVersionChangeEvent);
+          request.onerror?.(new Event('error'));
+        });
+        return request;
+      },
+    } as unknown as IDBFactory;
+    await expect(openIndexedDbScanStore(factory)!.list()).rejects.toThrow();
+    expect(opens).toEqual([['vocal-coach', 1]]);
+    expect(created).toEqual([['scans', { keyPath: 'id' }]]);
   });
 });
 

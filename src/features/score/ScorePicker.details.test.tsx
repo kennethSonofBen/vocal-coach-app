@@ -79,7 +79,7 @@ describe('VC-044: the Edit details button', () => {
       within(download.parentElement!)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Download .mxl', 'Edit lyrics', 'Edit details']);
+    ).toEqual(['Download .mxl', 'Edit lyrics', 'Edit details', 'Revert to scan']);
   });
 
   it('is there after a reused scan and after opening from Recent scans', async () => {

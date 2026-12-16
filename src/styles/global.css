@@ -560,7 +560,8 @@ input[type='checkbox'] {
   overflow: hidden;
 }
 
-/* "Download .mxl", "Edit lyrics" and "Edit details" share one row (VC-041, VC-044). */
+/* "Download .mxl", "Edit lyrics", "Edit details" and "Revert to scan" share one row, wrapping
+   at narrow widths (VC-041, VC-044, VC-045). */
 .score-picker__file-actions {
   display: flex;
   flex-wrap: wrap;
@@ -611,6 +612,16 @@ input[type='checkbox'] {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* VC-045: the short confirm dialog of "Revert to scan". */
+.revert-dialog {
+  width: min(480px, 100%);
+}
+
+.revert-dialog__text {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .lyric-editor__selects {
