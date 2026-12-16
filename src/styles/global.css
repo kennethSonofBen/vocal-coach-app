@@ -569,12 +569,14 @@ input[type='checkbox'] {
 }
 
 /* A modal dialog laid over the page (fixed), so opening or closing it moves nothing; its
-   content scrolls inside (VC-041). */
+   content scrolls inside (VC-041). The grid row is capped to the viewport, so the dialog's
+   max-height holds and its body scrolls on short screens (VC-049). */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: 200;
   display: grid;
+  grid-template-rows: minmax(0, 100%);
   place-items: center;
   padding: 16px;
   background: rgb(5 7 15 / 0.72);
@@ -612,6 +614,18 @@ input[type='checkbox'] {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* VC-049: on short screens (landscape phones), less padding leaves more room for the body. */
+@media (max-height: 500px) {
+  .dialog-backdrop {
+    padding: 8px;
+  }
+
+  .dialog {
+    padding: 12px 16px;
+    gap: 8px;
+  }
 }
 
 /* VC-045: the short confirm dialog of "Revert to scan". */

@@ -125,7 +125,7 @@ const SIDEWAYS = `document.documentElement.scrollWidth - document.documentElemen
 const ROW = ['Download .mxl', 'Edit lyrics', 'Edit details', 'Revert to scan'];
 
 for (const viewport of [
-  { width: 320, height: 800 },
+  { width: 320, height: 640 },
   { width: 375, height: 800 },
   { width: 1280, height: 900 },
 ]) {
