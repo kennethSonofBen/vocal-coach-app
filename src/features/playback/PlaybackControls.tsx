@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { AudioContextHolder, Closable } from '../../audio/audioContext.ts';
 import {
   createMixPlayer,
@@ -17,6 +17,7 @@ import { buildTempoMap } from '../../audio/tempoMap.ts';
 import type { Score } from '../../score/types.ts';
 import { selectNotes } from '../../score/voices.ts';
 import { resolveBarRange } from './barRange.ts';
+import { formatClock, loopText, rangeTimes } from './transportTime.ts';
 
 export type CreatePlayer = (
   ctx: AudioContextLike,
@@ -53,6 +54,22 @@ export interface PlaybackControlsProps {
    * first, and focuses Play. Applied once per new object, so the same values in a new object
    * apply again. It never starts playback. */
   rangeRequest?: { from: string; to: string };
+  /** Shows a "Full screen" button after Stop that calls this (VC-038). */
+  onEnterFullScreen?: () => void;
+  /** Set while the practice region is full screen: the controls also render its top bar and
+   * the read-only time, tempo and loop row, and focus Play. */
+  fullScreen?: FullScreenInfo;
+}
+
+export interface FullScreenInfo {
+  /** The score title. */
+  title: string;
+  /** The part pill's text, e.g. "Soprano" or "Tenor, voice 2". */
+  partLabel: string;
+  /** Shown after the spacer (the "Hit so far" value). */
+  status?: ReactNode;
+  /** The "Exit full screen (Esc)" button. */
+  onExit: () => void;
 }
 
 export interface MixOverride {
@@ -135,6 +152,36 @@ const StopIcon = () => (
   </svg>
 );
 
+/** Full screen's top bar: title, part pill, "Bar N of M", the status slot and Exit. */
+function FullScreenTop({
+  info,
+  bar,
+  lastBar,
+}: {
+  info: FullScreenInfo;
+  bar: string | undefined;
+  lastBar: string;
+}) {
+  return (
+    <div className="fs-top">
+      <span className="fs-top__title">{info.title}</span>
+      <span className="chip fs-top__part">{info.partLabel}</span>
+      <span className="fs-top__bar">
+        Bar <span className="fs-top__value fs-top__bar-value">{bar ?? '–'}</span> of {lastBar}
+      </span>
+      <span className="fs-top__spacer" />
+      {info.status}
+      <button type="button" className="btn btn--secondary fs-top__exit" onClick={info.onExit}>
+        {/* One flex item, so the space stays; " full screen (Esc)" is visually hidden on
+            narrow screens but stays in the accessible name. */}
+        <span>
+          Exit <span className="fs-top__exit-more">full screen (Esc)</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 /** Play/Pause/Resume, Stop, a tempo slider and a volume slider per mix track. */
 export function PlaybackControls({
   score,
@@ -148,6 +195,8 @@ export function PlaybackControls({
   mixOverride,
   playTone = playReferenceTone,
   rangeRequest,
+  onEnterFullScreen,
+  fullScreen,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
@@ -185,6 +234,12 @@ export function PlaybackControls({
   const playButtonRef = useRef<HTMLButtonElement>(null);
   // Set when a range request wants Play focused once the fields are re-enabled and re-rendered.
   const focusPlayRef = useRef(false);
+  // Full screen's elapsed time (state, changes at most once a second) and progress fill (written
+  // straight to the DOM each frame; `fractionRef` keeps the last value for a paused remount).
+  const [elapsedText, setElapsedText] = useState('0:00');
+  const fillRef = useRef<HTMLDivElement>(null);
+  const fractionRef = useRef(0);
+  const isFullScreen = fullScreen !== undefined;
   useEffect(() => {
     onRunEndRef.current = onRunEnd;
     loopRef.current = loop;
@@ -270,8 +325,18 @@ export function PlaybackControls({
     };
   }, []);
 
+  // The time range full screen shows: From–To, or the whole piece (VC-038).
+  const timeRange = resolveBarRange(score.measures, fromBar, toBar);
+  const timeFrom = timeRange.ok ? timeRange.fromQuarter : 0;
+  const timeTo = timeRange.ok
+    ? timeRange.toQuarter
+    : (score.measures.at(-1)?.startQuarter ?? 0) + (score.measures.at(-1)?.durationQuarter ?? 0);
+  const rate = tempoPercent / 100;
+
   useEffect(() => {
     if (status !== 'playing' || inGap) return;
+    const map = buildTempoMap(score.tempos);
+    let shownText: string | undefined;
     let frame = requestAnimationFrame(function update() {
       const player = playerRef.current;
       if (player) {
@@ -280,11 +345,31 @@ export function PlaybackControls({
         const quarter = player.positionQuarter();
         const to = rangeRef.current.toQuarter;
         if (to === undefined || quarter < to) setBar(barAt(score, quarter));
+        const times = rangeTimes(map, rate, timeFrom, timeTo, quarter);
+        fractionRef.current = times.fraction;
+        if (fillRef.current) fillRef.current.style.width = `${times.fraction * 100}%`;
+        const text = formatClock(times.elapsedSec);
+        if (text !== shownText) {
+          shownText = text;
+          setElapsedText(text);
+        }
       }
       frame = requestAnimationFrame(update);
     });
     return () => cancelAnimationFrame(frame);
-  }, [status, inGap, score]);
+  }, [status, inGap, score, rate, timeFrom, timeTo]);
+
+  // Stopped, gap and paused values of the progress fill (playing is written by the loop above).
+  useLayoutEffect(() => {
+    if (status === 'stopped') fractionRef.current = 0;
+    else if (inGap) fractionRef.current = 1;
+    if (fillRef.current) fillRef.current.style.width = `${fractionRef.current * 100}%`;
+  }, [status, inGap, isFullScreen]);
+
+  // Entering full screen puts focus on Play (or Pause or Resume).
+  useEffect(() => {
+    if (isFullScreen) playButtonRef.current?.focus({ preventScroll: true });
+  }, [isFullScreen]);
 
   // One application per request object (VC-023); `undefined` does nothing.
   useEffect(() => {
@@ -311,7 +396,6 @@ export function PlaybackControls({
   const part = score.parts.find((p) => p.id === partId);
   if (!part || selectNotes(part, voice).length === 0) return null;
 
-  const rate = tempoPercent / 100;
   const range = resolveBarRange(score.measures, fromBar, toBar);
   const first = range.ok
     ? firstNote(
@@ -372,6 +456,8 @@ export function PlaybackControls({
   /** Starts a run (a first Play or a loop pass) over `rangeRef`. */
   const startPass = (player: MixPlayer) => {
     const { fromQuarter, toQuarter } = rangeRef.current;
+    fractionRef.current = 0;
+    setElapsedText('0:00');
     void Promise.resolve(getContext().resume()).catch(() => {});
     runningRef.current = true;
     if (toQuarter === undefined) {
@@ -473,6 +559,10 @@ export function PlaybackControls({
   };
 
   const label = status === 'playing' ? 'Pause' : status === 'paused' ? 'Resume' : 'Play';
+  const shownBar = status !== 'stopped' && !inGap ? bar : undefined;
+  const totalText = formatClock(
+    rangeTimes(buildTempoMap(score.tempos), rate, timeFrom, timeTo, undefined).totalSec,
+  );
 
   return (
     <section aria-label="Playback" className="card transport">
@@ -496,7 +586,43 @@ export function PlaybackControls({
           <StopIcon />
           <span className="visually-hidden">Stop</span>
         </button>
+        {onEnterFullScreen && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="btn btn--secondary transport__fullscreen"
+              onClick={onEnterFullScreen}
+            >
+              Full screen
+            </button>
+          </>
+        )}
       </div>
+      {fullScreen && (
+        <FullScreenTop
+          info={fullScreen}
+          bar={shownBar}
+          lastBar={score.measures.at(-1)?.number ?? '–'}
+        />
+      )}
+      {fullScreen && (
+        <div className="transport__fs">
+          <span className="transport__fs-time" data-time="elapsed">
+            {status === 'stopped' ? '0:00' : inGap ? totalText : elapsedText}
+          </span>
+          <div className="transport__progress" aria-hidden="true">
+            <div className="transport__progress-fill" ref={fillRef} />
+          </div>
+          <span className="transport__fs-time" data-time="total">
+            {totalText}
+          </span>
+          <span className="transport__fs-text transport__fs-tempo">{`Tempo ${tempoPercent}%`}</span>
+          <span className="transport__fs-text transport__fs-loop">
+            {loopText(loop, fromBar, toBar, score.measures)}
+          </span>
+        </div>
+      )}
       <div className="transport__readouts">
         {status !== 'stopped' && !inGap && bar !== undefined && <p>{`Bar ${bar}`}</p>}
         {status !== 'stopped' && loop && pass > 0 && <p>{`Loop ${pass}`}</p>}

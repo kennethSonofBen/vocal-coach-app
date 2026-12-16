@@ -112,3 +112,36 @@ test('VC-034: Stop resets the lane to 4 upcoming bars, no trace, playhead as bef
   await expect(pitch.locator('.pitch-lane__dot')).toHaveCount(0);
   await expect(playhead).toHaveAttribute('x1', before!);
 });
+
+/** Mic at 440 Hz, four-a4 loaded and looping, so the dot shows while the test measures. */
+const dotBox = async (page: Page, fullScreen: boolean) => {
+  await page.addInitScript(micPlays, 440);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Turn on microphone' }).click();
+  await expect(page.getByRole('region', { name: 'Pitch' })).toBeVisible({ timeout: 3000 });
+  await page.getByLabel('Open score').setInputFiles(FIXTURE);
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 5000 });
+  await page.getByRole('checkbox', { name: 'Loop' }).check();
+  if (fullScreen) {
+    await page.getByRole('button', { name: 'Full screen' }).click();
+    await expect(page.locator('.practice')).toHaveAttribute('data-fullscreen', 'api');
+  }
+  await page.getByRole('button', { name: 'Play' }).click();
+  const dot = page.locator('.pitch-lane__dot');
+  await expect(dot).toBeVisible({ timeout: 5000 });
+  return (await dot.boundingBox())!;
+};
+
+test('VC-038: the dot is a 14px circle at 360×800', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const box = await dotBox(page, false);
+  expect(Math.abs(box.width - 14)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(box.height - 14)).toBeLessThanOrEqual(0.5);
+});
+
+test('VC-038: the dot is a 14px circle in full screen at 1280×800', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const box = await dotBox(page, true);
+  expect(Math.abs(box.width - 14)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(box.height - 14)).toBeLessThanOrEqual(0.5);
+});
