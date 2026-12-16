@@ -1153,6 +1153,20 @@ input[type='checkbox'] {
   min-height: calc(1.75rem * 1.2 + 8px + 24px + 44px);
 }
 
+/* Advice card (VC-029). The body is reserved to six lines with no tips, one or two, so the card
+   keeps one height; it scrolls only as a safety net. */
+.advice-card__body {
+  height: calc(6 * 1.5em);
+  line-height: 1.5;
+  overflow-y: auto;
+}
+
+.advice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 /* Run summary (VC-023). Nothing in it changes size by content. */
 .run-summary__percent {
   font-family: var(--font-heading);

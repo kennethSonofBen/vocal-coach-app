@@ -89,6 +89,10 @@ interface Run {
   targets: ScoringTarget[];
   fromQuarter: number;
   toQuarter?: number;
+  /** Every reading of the run, never pruned (VC-029). */
+  trace: TracePoint[];
+  map: TempoMap;
+  rate: number;
 }
 
 interface MutableLane extends LaneData {
@@ -140,7 +144,7 @@ export function createScoringController({
     pendingTimer = undefined;
     if (!run) return;
     const result = run.scorer.finish(completed);
-    const { targets, fromQuarter, toQuarter } = run;
+    const { targets, fromQuarter, toQuarter, trace, map, rate } = run;
     run = undefined;
     if (lane) {
       for (const j of result.judgements) lane.judgements.set(j.targetIndex, j.hit);
@@ -151,7 +155,13 @@ export function createScoringController({
       judged: result.scorable,
       last: snapshot.last,
       summary: result,
-      report: { result, targets, fromQuarter, toQuarter },
+      report: {
+        result,
+        targets,
+        fromQuarter,
+        toQuarter,
+        performance: { trace, map, rate },
+      },
       running: false,
     });
     onRunEnd?.(result);
@@ -165,7 +175,16 @@ export function createScoringController({
     startRun({ player, notes, map, rate, fromQuarter, toQuarter }) {
       flush();
       const targets = buildTargets(notes, map, { rate, fromQuarter, toQuarter });
-      run = { player, scorer: createRunScorer(targets), targets, fromQuarter, toQuarter };
+      run = {
+        player,
+        scorer: createRunScorer(targets),
+        targets,
+        fromQuarter,
+        toQuarter,
+        trace: [],
+        map,
+        rate,
+      };
       lane = { targets, judgements: new Map(), trace: [], fromQuarter, running: true };
       update({ hits: 0, judged: 0, running: true });
     },
@@ -173,8 +192,10 @@ export function createScoringController({
       if (!run) return;
       const quarter = run.player.positionAtTime(contextTime - currentLatency());
       if (quarter === undefined) return;
+      const point = { quarter, midi: reading ? frequencyToMidi(reading.frequency) : null };
+      run.trace.push(point);
       if (lane) {
-        lane.trace.push({ quarter, midi: reading ? frequencyToMidi(reading.frequency) : null });
+        lane.trace.push(point);
         const oldest = quarter - TRACE_KEEP_QUARTERS;
         if (lane.trace.some((p) => p.quarter < oldest)) {
           lane.trace = lane.trace.filter((p) => p.quarter >= oldest);

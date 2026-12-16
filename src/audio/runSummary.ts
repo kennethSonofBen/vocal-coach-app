@@ -2,15 +2,27 @@
 // a run report and the score's measures in, display values out.
 import type { Measure } from '../score/types.ts';
 import { midiToNoteName } from './notes.ts';
+import type { TracePoint } from './lane.ts';
 import { measureIndexAt } from './playbackClock.ts';
 import type { RunResult, ScoringTarget } from './scoring.ts';
+import type { TempoMap } from './tempoMap.ts';
 
-/** The run-end record: the scorer's result, the run's targets and its range. VC-029 extends it. */
+/** What was sung in a run (VC-029): every reading's score position and pitch, unpruned, with
+ * the tempo map and rate needed to turn quarters into seconds. */
+export interface RunPerformance {
+  trace: TracePoint[];
+  map: TempoMap;
+  rate: number;
+}
+
+/** The run-end record: the scorer's result, the run's targets and its range. */
 export interface RunReport {
   result: RunResult;
   targets: ScoringTarget[];
   fromQuarter: number;
   toQuarter?: number;
+  /** The sung trace for advice (VC-029). */
+  performance?: RunPerformance;
 }
 
 export type NoteStatus = 'hit' | 'miss' | 'unscored';

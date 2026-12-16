@@ -19,6 +19,7 @@ import {
 import { ProgressionPanel } from './features/progression/ProgressionPanel.tsx';
 import { ScorePicker } from './features/score/ScorePicker.tsx';
 import { loadLatencyOffset, saveLatencyOffset } from './features/scoring/latencyStorage.ts';
+import { AdvicePanel } from './features/scoring/AdvicePanel.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
 import { lyricLines, lyricSyllables } from './score/lyrics.ts';
@@ -200,6 +201,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                   {lane}
                 </div>
               )}
+              {selection && <AdvicePanel controller={scoring} />}
             </div>
             <div className="practice__side">
               {selection && (
