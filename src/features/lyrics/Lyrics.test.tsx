@@ -3,7 +3,7 @@ import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lyricLines, type Syllable } from '../../score/lyrics.ts';
 import { stubAnimationFrames } from '../../test/animationFrames.ts';
-import type { ScoringSnapshot } from '../scoring/scoringController.ts';
+import type { LaneData, ScoringSnapshot } from '../scoring/scoringController.ts';
 import { Lyrics } from './Lyrics.tsx';
 
 const syl = (text: string, startQuarter: number, measureIndex: number): Syllable => ({
@@ -36,6 +36,7 @@ function stubController() {
       return () => listeners.delete(l);
     },
     getSnapshot: () => snapshot,
+    getLane: () => undefined,
     positionAtTime: vi.fn((): number | undefined => position),
   };
   const setRunning = (running: boolean) =>
@@ -232,5 +233,52 @@ describe('Lyrics', () => {
     expect(renders).toHaveBeenCalledTimes(count);
     frameAt(3.1);
     expect(renders).toHaveBeenCalledTimes(count + 1);
+  });
+
+  it('a cleared lane resets a stopped run to line 0, every syllable upcoming (VC-034)', () => {
+    // A stub with a lane: a run sets one, and clearing it notifies with no snapshot change.
+    let snapshot: ScoringSnapshot = { hits: 0, judged: 0, running: false };
+    let lane: LaneData | undefined;
+    const position = 7.5; // read only on frames while running
+    const listeners = new Set<() => void>();
+    const notify = () => listeners.forEach((l) => l());
+    const controller = {
+      subscribe: (l: () => void) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+      getSnapshot: () => snapshot,
+      getLane: () => lane,
+      positionAtTime: () => position,
+    };
+    const { container } = render(
+      <Lyrics
+        controller={controller}
+        syllables={satb}
+        lines={lyricLines(satb)}
+        getContextTime={() => 0}
+      />,
+    );
+    const current = () => container.querySelector('.lyrics__line[data-line="current"]')!;
+    const states = () =>
+      [...current().querySelectorAll('.lyrics__syllable')].map((n) => n.getAttribute('data-state'));
+    act(() => {
+      lane = { targets: [], judgements: new Map(), trace: [], fromQuarter: 0, running: true };
+      snapshot = { ...snapshot, running: true };
+      notify();
+    });
+    frames.runFrame();
+    act(() => {
+      snapshot = { ...snapshot, running: false };
+      notify();
+    });
+    expect(current().textContent).toBe('now'); // stopped, not cleared: line kept
+    act(() => {
+      lane = undefined;
+      notify();
+    });
+    expect(current().textContent).toBe('Glo ry be to God on high');
+    expect(states()).toEqual(Array(7).fill('upcoming'));
+    expect(frames.pending()).toBe(0);
   });
 });

@@ -2,6 +2,7 @@
 // with useSyncExternalStore, so only it re-renders, and only when the shown values change.
 import type { TracePoint } from '../../audio/lane.ts';
 import { frequencyToMidi } from '../../audio/notes.ts';
+import type { RunReport } from '../../audio/runSummary.ts';
 import type { PartPlayer } from '../../audio/partPlayer.ts';
 import {
   buildTargets,
@@ -24,6 +25,9 @@ export interface ScoringSnapshot {
   last?: 'hit' | 'miss';
   /** The result of the last finished run, kept until the next run starts. */
   summary?: RunResult;
+  /** The last finished run's report (VC-023), set with `summary` (`report.result === summary`).
+   * Dropped by `startRun` and `clearReport`. */
+  report?: RunReport;
   running: boolean;
 }
 
@@ -72,12 +76,23 @@ export interface ScoringController {
   getLane(): LaneData | undefined;
   /** The playhead: the running run's player position, with no latency correction. */
   positionAtTime(contextTime: number): number | undefined;
+  /** Drops the lane data and notifies subscribers (the snapshot is unchanged). */
   clearLane(): void;
+  /** Drops the run report and notifies subscribers; `summary` and the lane are kept. Does
+   * nothing without a report. */
+  clearReport(): void;
 }
 
 interface Run {
   player: Pick<PartPlayer, 'positionAtTime'>;
   scorer: RunScorer;
+  targets: ScoringTarget[];
+  fromQuarter: number;
+  toQuarter?: number;
+  /** Every reading of the run, never pruned (VC-029). */
+  trace: TracePoint[];
+  map: TempoMap;
+  rate: number;
 }
 
 interface MutableLane extends LaneData {
@@ -100,6 +115,7 @@ const sameSnapshot = (a: ScoringSnapshot, b: ScoringSnapshot) =>
   a.live === b.live &&
   a.last === b.last &&
   a.summary === b.summary &&
+  a.report === b.report &&
   a.running === b.running;
 
 export function createScoringController({
@@ -128,6 +144,7 @@ export function createScoringController({
     pendingTimer = undefined;
     if (!run) return;
     const result = run.scorer.finish(completed);
+    const { targets, fromQuarter, toQuarter, trace, map, rate } = run;
     run = undefined;
     if (lane) {
       for (const j of result.judgements) lane.judgements.set(j.targetIndex, j.hit);
@@ -138,6 +155,13 @@ export function createScoringController({
       judged: result.scorable,
       last: snapshot.last,
       summary: result,
+      report: {
+        result,
+        targets,
+        fromQuarter,
+        toQuarter,
+        performance: { trace, map, rate },
+      },
       running: false,
     });
     onRunEnd?.(result);
@@ -151,7 +175,16 @@ export function createScoringController({
     startRun({ player, notes, map, rate, fromQuarter, toQuarter }) {
       flush();
       const targets = buildTargets(notes, map, { rate, fromQuarter, toQuarter });
-      run = { player, scorer: createRunScorer(targets) };
+      run = {
+        player,
+        scorer: createRunScorer(targets),
+        targets,
+        fromQuarter,
+        toQuarter,
+        trace: [],
+        map,
+        rate,
+      };
       lane = { targets, judgements: new Map(), trace: [], fromQuarter, running: true };
       update({ hits: 0, judged: 0, running: true });
     },
@@ -159,8 +192,10 @@ export function createScoringController({
       if (!run) return;
       const quarter = run.player.positionAtTime(contextTime - currentLatency());
       if (quarter === undefined) return;
+      const point = { quarter, midi: reading ? frequencyToMidi(reading.frequency) : null };
+      run.trace.push(point);
       if (lane) {
-        lane.trace.push({ quarter, midi: reading ? frequencyToMidi(reading.frequency) : null });
+        lane.trace.push(point);
         const oldest = quarter - TRACE_KEEP_QUARTERS;
         if (lane.trace.some((p) => p.quarter < oldest)) {
           lane.trace = lane.trace.filter((p) => p.quarter >= oldest);
@@ -209,7 +244,16 @@ export function createScoringController({
     getLane: () => lane,
     positionAtTime: (contextTime) => run?.player.positionAtTime(contextTime),
     clearLane() {
+      if (!lane) return;
       lane = undefined;
+      // The snapshot doesn't change, so the lane and lyrics need their own notification.
+      for (const listener of [...listeners]) listener();
+    },
+    clearReport() {
+      if (!snapshot.report) return;
+      const next = { ...snapshot };
+      delete next.report;
+      update(next);
     },
   };
 }

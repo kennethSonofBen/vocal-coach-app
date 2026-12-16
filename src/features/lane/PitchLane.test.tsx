@@ -57,6 +57,12 @@ function stubController() {
       return lane;
     },
     endRun: () => setRunning(false),
+    /** Like the controller's clearLane (VC-034): no snapshot change, one notification. */
+    clearLane: () =>
+      act(() => {
+        lane = undefined;
+        listeners.forEach((l) => l());
+      }),
     setPosition: (p: number | undefined) => (position = p),
     sing: (...points: TracePoint[]) => lane!.trace.push(...points),
   };
@@ -188,6 +194,32 @@ describe('PitchLane', () => {
     endRun();
     expect(statuses()).toEqual(['hit', 'miss', 'unscored', 'unscored']);
     expect(playheadX()).toBeCloseTo(470);
+    expect(frames.pending()).toBe(0);
+  });
+
+  it('a cleared lane redraws the pre-run preview with no frames pending (VC-034)', () => {
+    const { startRun, endRun, clearLane, setPosition, sing, statuses, playheadX, q } = setup();
+    const barX = () => q('.pitch-lane__bar').map((b) => Number(b.getAttribute('x')));
+    const before = { x: playheadX(), bars: barX() };
+    const lane = startRun();
+    setPosition(2.5);
+    sing({ quarter: 2.25, midi: 69 }, { quarter: 2.4, midi: 69 });
+    (lane.judgements as Map<number, boolean>).set(0, true);
+    (lane.judgements as Map<number, boolean>).set(1, false);
+    frames.runFrame();
+    expect(statuses()).toContain('hit');
+    expect(q('.pitch-lane__trace')).toHaveLength(1);
+    expect(q('[data-live="true"]')).toHaveLength(1);
+    expect(barX()).not.toEqual(before.bars);
+    endRun();
+    clearLane();
+    expect(statuses()).toEqual(['upcoming', 'upcoming', 'upcoming', 'upcoming']);
+    expect(q('[data-live]')).toHaveLength(0);
+    expect(q('.pitch-lane__trace')).toHaveLength(0);
+    expect(q('.pitch-lane__dot')).toHaveLength(0);
+    expect(playheadX()).toBeCloseTo(470);
+    expect(playheadX()).toBe(before.x);
+    expect(barX()).toEqual(before.bars);
     expect(frames.pending()).toBe(0);
   });
 

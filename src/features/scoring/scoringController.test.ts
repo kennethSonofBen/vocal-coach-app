@@ -436,4 +436,193 @@ describe('VC-022 lane data', () => {
     expect(controller.getLane()).toBeUndefined();
     expect(controller.getSnapshot()).toBe(snap);
   });
+
+  it('clearLane with a lane notifies every subscriber once and keeps the snapshot (VC-034)', () => {
+    const { controller, listener, start } = setup();
+    const other = vi.fn();
+    controller.subscribe(other);
+    start();
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    const snap = controller.getSnapshot();
+    listener.mockClear();
+    other.mockClear();
+    controller.clearLane();
+    expect(controller.getLane()).toBeUndefined();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toBe(snap);
+  });
+
+  it('clearLane without a lane notifies no subscriber (VC-034)', () => {
+    const { controller, listener, start } = setup();
+    controller.clearLane();
+    expect(listener).not.toHaveBeenCalled();
+    start();
+    controller.endRun(false);
+    controller.clearLane();
+    listener.mockClear();
+    controller.clearLane();
+    expect(controller.getLane()).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('VC-023: run report', () => {
+  it('a stopped run sets report with report.result === summary and the run targets', () => {
+    const { controller, start } = setup();
+    start();
+    expect(controller.getSnapshot().report).toBeUndefined();
+    controller.addReading(A4, 0.5);
+    controller.addReading(null, 1.05);
+    controller.endRun(false);
+    const snap = controller.getSnapshot();
+    expect(snap.report).toBeDefined();
+    expect(snap.report!.result).toBe(snap.summary);
+    expect(snap.report!.targets.map((t) => t.startQuarter)).toEqual([0, 1]);
+    expect(snap.report!.fromQuarter).toBe(0);
+    expect(snap.report!.toQuarter).toBeUndefined();
+    expect(snap.report!.result.completed).toBe(false);
+  });
+
+  it('a completed run sets the report after the grace period, not before', () => {
+    const { controller, start } = setup({ analysisWindowSec: 0.2 });
+    start();
+    controller.addReading(A4, 0.6);
+    controller.endRun(true);
+    expect(controller.getSnapshot().report).toBeUndefined();
+    vi.advanceTimersByTime(1000);
+    const snap = controller.getSnapshot();
+    expect(snap.report!.result).toBe(snap.summary);
+    expect(snap.report!.result.completed).toBe(true);
+  });
+
+  it('a bar-range run keeps only that range in report.targets', () => {
+    const { controller } = setup();
+    const four = [0, 1, 2, 3].map((q) => ({ ...notes[0], startQuarter: q }));
+    controller.startRun({ player, notes: four, map, rate: 1, fromQuarter: 1, toQuarter: 3 });
+    controller.endRun(false);
+    const report = controller.getSnapshot().report!;
+    expect(report.targets.map((t) => t.startQuarter)).toEqual([1, 2]);
+    expect(report).toMatchObject({ fromQuarter: 1, toQuarter: 3 });
+  });
+
+  it('startRun drops the report', () => {
+    const { controller, start } = setup();
+    start();
+    controller.endRun(false);
+    expect(controller.getSnapshot().report).toBeDefined();
+    start();
+    expect(controller.getSnapshot().report).toBeUndefined();
+    expect('report' in controller.getSnapshot()).toBe(false);
+  });
+
+  it('clearReport drops only the report and notifies; without a report it does nothing', () => {
+    const { controller, listener, start } = setup();
+    controller.clearReport();
+    expect(listener).not.toHaveBeenCalled();
+    start();
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    const before = controller.getSnapshot();
+    const lane = controller.getLane();
+    listener.mockClear();
+    controller.clearReport();
+    expect(listener).toHaveBeenCalledTimes(1);
+    const after = controller.getSnapshot();
+    expect(after.report).toBeUndefined();
+    expect(after.summary).toBe(before.summary);
+    expect(after).toMatchObject({ hits: before.hits, judged: before.judged, running: false });
+    expect(controller.getLane()).toBe(lane);
+    listener.mockClear();
+    controller.clearReport();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('clearLane keeps the report', () => {
+    const { controller, start } = setup();
+    start();
+    controller.endRun(false);
+    const report = controller.getSnapshot().report;
+    controller.clearLane();
+    expect(controller.getSnapshot().report).toBe(report);
+  });
+});
+
+describe('VC-029: run performance', () => {
+  const longRun = () => {
+    const controller = createScoringController({
+      getLatencyInputs: () => ({ analysisWindowSec: 0 }),
+      getUserOffsetMs: () => 0,
+    });
+    const longPlayer = { positionAtTime: (t: number) => t };
+    controller.startRun({ player: longPlayer, notes, map, rate: 1, fromQuarter: 0 });
+    return controller;
+  };
+
+  it('keeps an unpruned trace; the lane trace is still pruned to 16 quarters', () => {
+    const controller = longRun();
+    for (const t of [0.5, 1, 16, 17, 18, 33]) controller.addReading(A4, t);
+    controller.addReading(null, 34);
+    controller.endRun(false);
+    const performance = controller.getSnapshot().report!.performance!;
+    expect(performance.trace[0]).toEqual({ quarter: 0.5, midi: 69 });
+    expect(performance.trace.map((p) => p.quarter)).toEqual([0.5, 1, 16, 17, 18, 33, 34]);
+    expect(performance.trace[6].midi).toBeNull();
+    const laneQuarters = controller.getLane()!.trace.map((p) => p.quarter);
+    expect(laneQuarters).not.toContain(0.5);
+    expect(laneQuarters).toEqual([18, 33, 34]);
+  });
+
+  it('carries the map and rate given to startRun (the same objects)', () => {
+    const controller = createScoringController({
+      getLatencyInputs: () => ({ analysisWindowSec: 0 }),
+      getUserOffsetMs: () => 0,
+    });
+    const ownMap = buildTempoMap([{ startQuarter: 0, bpm: 90 }]);
+    controller.startRun({ player, notes, map: ownMap, rate: 0.75, fromQuarter: 0 });
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    const performance = controller.getSnapshot().report!.performance!;
+    expect(performance.map).toBe(ownMap);
+    expect(performance.rate).toBe(0.75);
+  });
+
+  it('a stopped run and a completed run (after the grace period) both carry performance', () => {
+    const { controller, start } = setup();
+    start();
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    expect(controller.getSnapshot().report!.performance!.trace).toHaveLength(1);
+
+    start();
+    controller.addReading(A4, 0.5);
+    controller.addReading(A4, 1.5);
+    controller.endRun(true);
+    expect(controller.getSnapshot().report).toBeUndefined();
+    vi.advanceTimersByTime(1000);
+    const report = controller.getSnapshot().report!;
+    expect(report.result.completed).toBe(true);
+    expect(report.performance!.trace.map((p) => p.quarter)).toEqual([0.5, 1.5]);
+  });
+
+  it('startRun drops the report and starts an empty trace', () => {
+    const { controller, start } = setup();
+    start();
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    start();
+    expect(controller.getSnapshot().report).toBeUndefined();
+    controller.endRun(false);
+    expect(controller.getSnapshot().report!.performance!.trace).toEqual([]);
+  });
+
+  it('readings that do not change the shown values do not notify', () => {
+    const { controller, listener, start } = setup();
+    start();
+    controller.addReading(A4, 0.2);
+    listener.mockClear();
+    for (let i = 0; i < 30; i++) controller.addReading(A4, 0.25 + i * 0.02);
+    expect(listener).not.toHaveBeenCalled();
+  });
 });

@@ -8,43 +8,54 @@ import {
   type LyricView,
   type Syllable,
 } from '../../score/lyrics.ts';
-import type { ScoringController } from '../scoring/scoringController.ts';
+import type { LaneData, ScoringController } from '../scoring/scoringController.ts';
 
 export interface LyricsProps {
-  controller: Pick<ScoringController, 'subscribe' | 'getSnapshot' | 'positionAtTime'>;
+  controller: Pick<ScoringController, 'subscribe' | 'getSnapshot' | 'getLane' | 'positionAtTime'>;
   syllables: Syllable[];
   lines: LyricLine[];
   getContextTime: () => number | undefined;
 }
 
-/** The derived view, tied to the syllables it was computed for (a new part resets it). */
+/** The derived view, tied to the syllables and the lane it was computed for (a new part or a
+ * cleared lane resets it). */
 interface Stored {
   syllables: Syllable[];
+  lane: LaneData | undefined;
   view: LyricView;
 }
 
 /** The shown lyric line and the next one, with the syllable at the playhead highlighted. */
 export function Lyrics({ controller, syllables, lines, getContextTime }: LyricsProps) {
   const { running } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const [stored, setStored] = useState<Stored>({ syllables, view: INITIAL_LYRIC_VIEW });
-  const view = stored.syllables === syllables ? stored.view : INITIAL_LYRIC_VIEW;
+  const lane = useSyncExternalStore(controller.subscribe, controller.getLane);
+  const [stored, setStored] = useState<Stored>({
+    syllables,
+    lane,
+    view: INITIAL_LYRIC_VIEW,
+  });
+  const view =
+    stored.syllables === syllables && stored.lane === lane ? stored.view : INITIAL_LYRIC_VIEW;
 
   // While a run is running, follow the playhead; state changes only when the view does.
   useEffect(() => {
     if (!running) return;
-    let last: LyricView | undefined;
+    let last: { lane: LaneData | undefined; view: LyricView } | undefined;
     let id = 0;
     const tick = () => {
       const time = getContextTime();
       const position = time === undefined ? undefined : controller.positionAtTime(time);
       if (position !== undefined) {
         const next = lyricView(lines, syllables, position);
-        if (!last || !sameLyricView(last, next)) {
-          last = next;
+        const currentLane = controller.getLane();
+        if (!last || last.lane !== currentLane || !sameLyricView(last.view, next)) {
+          last = { lane: currentLane, view: next };
           setStored((prev) =>
-            prev.syllables === syllables && sameLyricView(prev.view, next)
+            prev.syllables === syllables &&
+            prev.lane === currentLane &&
+            sameLyricView(prev.view, next)
               ? prev
-              : { syllables, view: next },
+              : { syllables, lane: currentLane, view: next },
           );
         }
       }

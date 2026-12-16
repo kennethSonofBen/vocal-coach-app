@@ -3,6 +3,7 @@ import { createAudioContextHolder } from './audio/audioContext.ts';
 import { mixTracks } from './audio/mixPlayer.ts';
 import type { RunResult } from './audio/scoring.ts';
 import { buildTempoMap } from './audio/tempoMap.ts';
+import { LatencyCalibration } from './features/calibration/LatencyCalibration.tsx';
 import { PitchLane } from './features/lane/PitchLane.tsx';
 import { Lyrics } from './features/lyrics/Lyrics.tsx';
 import { MicrophonePanel } from './features/microphone/MicrophonePanel.tsx';
@@ -17,6 +18,8 @@ import {
 } from './features/progression/progression.ts';
 import { ProgressionPanel } from './features/progression/ProgressionPanel.tsx';
 import { ScorePicker } from './features/score/ScorePicker.tsx';
+import { loadLatencyOffset, saveLatencyOffset } from './features/scoring/latencyStorage.ts';
+import { AdvicePanel } from './features/scoring/AdvicePanel.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
 import { lyricLines, lyricSyllables } from './score/lyrics.ts';
@@ -52,10 +55,17 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   const [audio] = useState(() => createAudioContextHolder(createAudioContext));
   useEffect(() => () => audio.close(), [audio]);
 
-  // The latency adjustment lives here, so it survives ScoringPanel remounts (VC-013).
-  const [userOffsetMs, setUserOffsetMs] = useState(0);
+  // The latency adjustment lives here, so it survives ScoringPanel remounts (VC-013), and is
+  // saved in the browser, so it holds across sessions (VC-024).
+  const [userOffsetMs, setUserOffsetMs] = useState(loadLatencyOffset);
+  const changeOffset = (ms: number) => {
+    setUserOffsetMs(ms);
+    saveLatencyOffset(ms);
+  };
   const [progressive, setProgressive] = useState(false);
   const [progress, setProgress] = useState(initialProgress);
+  // The run summary's "Loop bar(s) …" request for the transport (VC-023); a new object per click.
+  const [loopRequest, setLoopRequest] = useState<{ from: string; to: string }>();
 
   // One scoring controller for the app's lifetime. The user offset and the run-end handler are
   // read when used (like refs), so changing them needs no new controller.
@@ -102,6 +112,9 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   const changeSelection = (next: ScoreSelection | undefined) => {
     scoring.flush();
     scoring.clearLane();
+    // The old run's strip and loop request don't belong to the new selection (VC-023).
+    scoring.clearReport();
+    setLoopRequest(undefined);
     setProgress(initialProgress());
     setSelection(next);
   };
@@ -188,14 +201,24 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                   {lane}
                 </div>
               )}
+              {selection && <AdvicePanel controller={scoring} />}
             </div>
             <div className="practice__side">
               {selection && (
                 <ScoringPanel
                   controller={scoring}
                   userOffsetMs={userOffsetMs}
-                  onUserOffsetMsChange={setUserOffsetMs}
-                />
+                  onUserOffsetMsChange={changeOffset}
+                  measures={selection.score.measures}
+                  onLoopBars={(range) => setLoopRequest({ ...range })}
+                >
+                  <LatencyCalibration
+                    audio={audio}
+                    stream={micOn ? mic.stream : undefined}
+                    controller={scoring}
+                    onMeasured={changeOffset}
+                  />
+                </ScoringPanel>
               )}
               {selection && (
                 <ProgressionPanel
@@ -224,7 +247,13 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                   })
                 }
                 onRunEnd={(completed) => scoring.endRun(completed)}
+                onStop={() => {
+                  // A pass in its grace period (Stop in a loop gap) is reported first.
+                  scoring.flush();
+                  scoring.clearLane();
+                }}
                 mixOverride={mixOverride}
+                rangeRequest={loopRequest}
               />
             )}
           </div>

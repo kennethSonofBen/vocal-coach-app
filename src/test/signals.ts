@@ -49,3 +49,36 @@ export function noise(seed: number, { amplitude = 0.5, length = FRAME } = {}) {
 export function centsOff(actual: number, expected: number) {
   return 1200 * Math.log2(actual / expected);
 }
+
+/**
+ * A decaying sine burst added onto `base` (copied): starts at `startSec`, lasts `lengthSec`,
+ * amplitude `amplitude × exp(-t / decaySec)`. Built on `noise` for a floor: pass
+ * `noise(seed, { amplitude, length })` as `base`.
+ */
+export function burst(
+  base: Float32Array<ArrayBuffer>,
+  sampleRate: number,
+  {
+    startSec,
+    frequency = 440,
+    amplitude = 0.5,
+    decaySec = 0.04,
+    lengthSec = 0.12,
+  }: {
+    startSec: number;
+    frequency?: number;
+    amplitude?: number;
+    decaySec?: number;
+    lengthSec?: number;
+  },
+): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(base);
+  const start = Math.round(startSec * sampleRate);
+  const length = Math.round(lengthSec * sampleRate);
+  for (let i = 0; i < length && start + i < out.length; i++) {
+    if (start + i < 0) continue;
+    const t = i / sampleRate;
+    out[start + i] += amplitude * Math.exp(-t / decaySec) * Math.sin(2 * Math.PI * frequency * t);
+  }
+  return out;
+}
