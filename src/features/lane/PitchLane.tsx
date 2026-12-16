@@ -18,7 +18,7 @@ import {
   traceSegments,
   type LaneMode,
 } from '../../audio/lane.ts';
-import { breathCue, breathTintEnd, type BreathPoint } from '../../score/breaths.ts';
+import { breathCuePhase, breathTintEnd, type BreathPoint } from '../../score/breaths.ts';
 import type { Measure, Note } from '../../score/types.ts';
 import type { LaneData, ScoringController } from '../scoring/scoringController.ts';
 
@@ -117,8 +117,10 @@ export function PitchLane({
     newest !== undefined &&
     newest.midi !== null &&
     position - newest.quarter < DOT_MAX_LAG;
-  // The cue is lit only while a run is running (not paused, stopped, in the preview or a gap).
-  const cue = running && !!lane?.running ? breathCue(breaths, position) : -1;
+  // The cue shows only while a run is running (not paused, stopped, in the preview or a gap):
+  // "Breathe next" during the beat before a breath, "Breathe" during the breath itself.
+  const cuePhase = running && !!lane?.running ? breathCuePhase(breaths, position) : undefined;
+  const cue = cuePhase?.index ?? -1;
   const shownBreaths = breaths
     .map((point, index) => ({ point, index, end: breathTintEnd(point) }))
     .filter(({ point, end }) => end > span.from && point.fromQuarter < span.to);
@@ -242,7 +244,9 @@ export function PitchLane({
           <span
             className="pitch-lane__breath-cue"
             data-label="Breathe"
-            data-active={cue >= 0 ? 'true' : 'false'}
+            data-label-next="Breathe next"
+            data-active={cuePhase ? 'true' : 'false'}
+            data-phase={cuePhase?.phase ?? 'none'}
             aria-hidden="true"
           />
         )}

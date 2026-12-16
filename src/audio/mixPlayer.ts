@@ -54,6 +54,8 @@ export interface MixPlayerOptions {
   gains?: Record<string, number>;
   /** Initial gain (0–1) of every track except `'mine'`; `gains` wins for the ids it names. */
   accompanimentGain?: number;
+  /** Notes of the user's track instead of the score's (VC-039: shortened at breaths). */
+  mineNotes?: Note[];
 }
 
 export interface MixPlayer extends PartPlayer {
@@ -262,7 +264,9 @@ export function createMixPlayer(
   voice?: string,
   options: InternalOptions = {},
 ): MixPlayer {
-  const allTracks = mixTracks(score, partId, voice);
+  const allTracks = mixTracks(score, partId, voice).map((t) =>
+    t.mine && options.mineNotes ? { ...t, notes: options.mineNotes } : t,
+  );
   const trackList = options.soloMine ? allTracks.filter((t) => t.mine) : allTracks;
   const map = buildTempoMap(score.tempos);
   const endQuarter = Math.max(0, ...trackList.map((t) => playbackEndQuarter(t)));

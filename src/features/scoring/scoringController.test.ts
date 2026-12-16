@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTempoMap } from '../../audio/tempoMap.ts';
+import { breathNotes, type BreathPoint } from '../../score/breaths.ts';
 import type { Note } from '../../score/types.ts';
 import { createScoringController, RUN_END_MARGIN_SEC } from './scoringController.ts';
 
@@ -624,5 +625,40 @@ describe('VC-029: run performance', () => {
     listener.mockClear();
     for (let i = 0; i < 30; i++) controller.addReading(A4, 0.25 + i * 0.02);
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('VC-039 breaths: scoring the notes with the breath cut out', () => {
+  // A breath taken from the first quarter: 0.5–1 (half the note, as for a phrase breath).
+  const breath: BreathPoint = {
+    fromQuarter: 0.5,
+    toQuarter: 1,
+    source: 'phrase',
+    afterSyllable: -1,
+    cueFromQuarter: -0.5,
+    cueToQuarter: 1,
+  };
+
+  /** Sings A4 except during the breath, where it is silent; returns the finished snapshot. */
+  function singWithBreath(scored: Note[]) {
+    const { controller } = setup();
+    controller.startRun({ player, notes: scored, map, rate: 1, fromQuarter: 0 });
+    for (let t = 0; t < 2; t += 0.02) {
+      const inBreath = t >= breath.fromQuarter && t < breath.toQuarter;
+      controller.addReading(inBreath ? null : A4, t);
+    }
+    controller.endRun(true);
+    vi.advanceTimersByTime(1000);
+    return controller.getSnapshot();
+  }
+
+  it('breathing in the gap costs no hit with the shortened notes', () => {
+    const shortened = breathNotes(notes, [breath]);
+    expect(shortened.map((n) => n.durationQuarter)).toEqual([0.5, 1]);
+    expect(singWithBreath(shortened)).toMatchObject({ hits: 2, judged: 2 });
+  });
+
+  it('(the full-length notes would have cost the first note)', () => {
+    expect(singWithBreath(notes)).toMatchObject({ hits: 1, judged: 2 });
   });
 });

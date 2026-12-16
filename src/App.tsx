@@ -24,7 +24,7 @@ import { loadLatencyOffset, saveLatencyOffset } from './features/scoring/latency
 import { AdvicePanel } from './features/scoring/AdvicePanel.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
-import { breathPoints } from './score/breaths.ts';
+import { breathNotes, breathPoints } from './score/breaths.ts';
 import { lyricLines, lyricSyllables } from './score/lyrics.ts';
 import type { Score } from './score/types.ts';
 import { selectNotes } from './score/voices.ts';
@@ -163,13 +163,16 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
         : [],
     [laneNotes, selection, syllables],
   );
+  // The notes drawn, scored and played as the guide voice: each breath taken from a note is a
+  // real gap (VC-039 fix). Lyrics and the breaths themselves come from the written notes.
+  const sungNotes = useMemo(() => breathNotes(laneNotes, breaths), [laneNotes, breaths]);
   const partChip =
     selectedPart &&
     `${selectedPart.name}${selection?.voice !== undefined ? `, voice ${selection.voice}` : ''}`;
   const lane = selection && selectedPart && (
     <PitchLane
       controller={scoring}
-      notes={laneNotes}
+      notes={sungNotes}
       measures={selection.score.measures}
       partLabel={
         selection.voice !== undefined
@@ -272,11 +275,12 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                 score={selection.score}
                 partId={selection.partId}
                 voice={selection.voice}
+                mineNotes={sungNotes}
                 audio={audio}
                 onRunStart={(player, fromQuarter, rate, toQuarter) =>
                   scoring.startRun({
                     player,
-                    notes: laneNotes,
+                    notes: sungNotes,
                     map: buildTempoMap(selection.score.tempos),
                     rate,
                     fromQuarter,

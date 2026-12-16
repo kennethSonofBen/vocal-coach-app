@@ -9,6 +9,8 @@ import {
   beatAt,
   breathBeat,
   breathCue,
+  breathCuePhase,
+  breathNotes,
   breathPoints,
   breathTintEnd,
   capitalised,
@@ -741,7 +743,7 @@ describe('span and cue', () => {
     expect(points[0]).toMatchObject({ cueFromQuarter: 0.5, cueToQuarter: 2 });
   });
 
-  it('cueToQuarter is capped at one beat into a long rest', () => {
+  it('cueToQuarter is capped at two beats into a long rest (where the tint ends)', () => {
     const { points } = run([
       [0, 1, 'a'],
       [5, 1, 'b'],
@@ -750,8 +752,9 @@ describe('span and cue', () => {
       fromQuarter: 1,
       toQuarter: 5,
       cueFromQuarter: 0,
-      cueToQuarter: 2,
+      cueToQuarter: 3,
     });
+    expect(points[0].cueToQuarter).toBe(breathTintEnd(points[0]));
   });
 });
 
@@ -773,7 +776,7 @@ describe('fixture breaths.musicxml', () => {
     ).toEqual([
       ['punctuation', 'on,', 5.5, 6, 4.5, 6],
       ['mark', 'breathe', 7.5, 8, 6.5, 8],
-      ['rest', 'deep', 10, 12, 9, 11],
+      ['rest', 'deep', 10, 12, 9, 12],
       ['phrase', 'on', 18.5, 19, 17.5, 19],
     ]);
   });
@@ -793,5 +796,106 @@ describe('breathBeat and breathTintEnd', () => {
       [1, 3],
       [1, 6],
     ]);
+  });
+});
+
+describe('breathCuePhase', () => {
+  const { points } = run(quarters(['a', 'b', 'c']), { marks: [1] });
+  // A mark after "b" (1–2), taken from it: breath 1.5–2, cue 0.5–2.
+
+  it('"next" during the beat before the breath, "now" during the breath, undefined outside', () => {
+    expect(points[0]).toMatchObject({ fromQuarter: 1.5, toQuarter: 2 });
+    expect(breathCuePhase(points, 0.49)).toBeUndefined();
+    expect(breathCuePhase(points, 0.5)).toEqual({ index: 0, phase: 'next' });
+    expect(breathCuePhase(points, 1.49)).toEqual({ index: 0, phase: 'next' });
+    expect(breathCuePhase(points, 1.5)).toEqual({ index: 0, phase: 'now' });
+    expect(breathCuePhase(points, 1.99)).toEqual({ index: 0, phase: 'now' });
+    expect(breathCuePhase(points, 2)).toBeUndefined();
+  });
+});
+
+describe('breathNotes', () => {
+  const note = (startQuarter: number, durationQuarter: number, midi = 69): Note => ({
+    midi,
+    startQuarter,
+    durationQuarter,
+    measureIndex: 0,
+    voice: '1',
+    staff: 1,
+    chord: false,
+    lyrics: [],
+  });
+  const at = (fromQuarter: number, toQuarter: number): BreathPoint => ({
+    fromQuarter,
+    toQuarter,
+    source: 'phrase',
+    afterSyllable: -1,
+    cueFromQuarter: fromQuarter - 1,
+    cueToQuarter: toQuarter,
+  });
+
+  it('ends the note sounding across a taken-from-note breath at its start', () => {
+    const notes = [note(0, 1), note(1, 1), note(2, 1)];
+    const result = breathNotes(notes, [at(1.5, 2)]);
+    expect(result.map((n) => [n.startQuarter, n.durationQuarter])).toEqual([
+      [0, 1],
+      [1, 0.5],
+      [2, 1],
+    ]);
+    // Copies only the changed note and keeps its other fields.
+    expect(result[0]).toBe(notes[0]);
+    expect(result[2]).toBe(notes[2]);
+    expect(notes[1].durationQuarter).toBe(1);
+  });
+
+  it('keeps every other field of a shortened note', () => {
+    const lyric: Note = {
+      ...note(0, 2),
+      lyrics: [{ verse: '1', text: 'on,', syllabic: 'single' }],
+      breathAfter: true,
+    };
+    expect(breathNotes([lyric, note(2, 1)], [at(1.5, 2)])[0]).toEqual({
+      ...lyric,
+      durationQuarter: 1.5,
+    });
+  });
+
+  it('shortens every note of a chord sounding across the breath', () => {
+    const notes = [note(0, 2, 60), note(0, 2, 64), note(2, 1)];
+    expect(breathNotes(notes, [at(1.5, 2)]).map((n) => n.durationQuarter)).toEqual([1.5, 1.5, 1]);
+  });
+
+  it('returns the same array when every breath sits in a rest', () => {
+    const notes = [note(0, 1), note(2, 1)];
+    expect(breathNotes(notes, [at(1, 2)])).toBe(notes);
+    expect(breathNotes(notes, [])).toBe(notes);
+  });
+
+  it('on the fixture, cuts the taken-from-note breaths and leaves the rest alone', () => {
+    const score = parseMusicXml(breathsXml);
+    const notes = score.parts[0].notes;
+    const syllables = lyricSyllables(notes, score.measures);
+    const points = breathPoints(notes, score.measures, syllables, buildTempoMap(score.tempos));
+    const result = breathNotes(notes, points);
+    const changed = result
+      .map((n, i) => [
+        n.lyrics[0]?.text,
+        n.startQuarter,
+        n.durationQuarter,
+        notes[i].durationQuarter,
+      ])
+      .filter(([, , d, was]) => d !== was);
+    expect(changed).toEqual([
+      ['on,', 4, 1.5, 2],
+      ['breathe', 6, 1.5, 2],
+      ['on', 17, 1.5, 2],
+    ]);
+    // No sung note overlaps a breath span any more.
+    for (const p of points) {
+      for (const n of result) {
+        const end = n.startQuarter + n.durationQuarter;
+        expect(n.startQuarter < p.toQuarter && end > p.fromQuarter).toBe(false);
+      }
+    }
   });
 });

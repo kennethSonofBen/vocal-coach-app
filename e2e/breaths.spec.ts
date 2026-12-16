@@ -2,8 +2,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 // VC-039: where to breathe. breaths.musicxml: one part "Voice", 4/4 at 100 BPM (0.6 s a
 // quarter). Breaths: punctuation after "on," (5.5–6, cue 4.5–6 = 2.7–3.6 s), mark after
-// "breathe" (7.5–8, cue 6.5–8), rest after "deep" (10–12, cue 9–11), phrase after "on"
-// (18.5–19, cue 17.5–19). The lyric lines are "Sing out and sing on," and "breathe deep".
+// "breathe" (7.5–8, cue 6.5–8), rest after "deep" (10–12, cue 9–12), phrase after "on"
+// (18.5–19, cue 17.5–19). The cue shows "Breathe next" (data-phase "next") during the beat
+// before each breath and "Breathe" ("now") during the breath itself. The lyric lines are
+// "Sing out and sing on," and "breathe deep".
 // Written against `globalThis` because the e2e tsconfig has no DOM types.
 
 interface Box {
@@ -22,6 +24,27 @@ async function openBreaths(page: Page) {
 }
 
 const cue = (page: Page) => page.locator('.pitch-lane__breath-cue');
+
+/** Records every data-phase the cue takes (some last only 0.3 s, too short for polling). */
+async function recordPhases(page: Page) {
+  await page.evaluate(() => {
+    type El = { getAttribute(n: string): string | null };
+    const g = globalThis as unknown as {
+      phases: string[];
+      document: { querySelector(s: string): El };
+      MutationObserver: new (cb: () => void) => {
+        observe(el: El, o: { attributes: boolean; attributeFilter: string[] }): void;
+      };
+    };
+    const el = g.document.querySelector('.pitch-lane__breath-cue');
+    g.phases = [el.getAttribute('data-phase') ?? ''];
+    new g.MutationObserver(() => {
+      const phase = el.getAttribute('data-phase') ?? '';
+      if (g.phases.at(-1) !== phase) g.phases.push(phase);
+    }).observe(el, { attributes: true, attributeFilter: ['data-phase'] });
+  });
+  return () => page.evaluate(() => (globalThis as unknown as { phases: string[] }).phases);
+}
 const marks = (page: Page) => page.locator('.pitch-lane__breath-mark');
 const currentLine = (page: Page) => page.locator('.lyrics__line[data-line="current"]');
 const syllable = (page: Page, text: string) =>
@@ -66,6 +89,7 @@ test('Play: the cue lights before "on,", goes off afterwards, and is off after S
   page,
 }) => {
   await openBreaths(page);
+  const phases = await recordPhases(page);
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(cue(page)).toHaveAttribute('data-active', 'true', { timeout: 5000 });
   await expect(syllable(page, 'on,')).toHaveAttribute('data-cue', 'true');
@@ -75,6 +99,8 @@ test('Play: the cue lights before "on,", goes off afterwards, and is off after S
   await expect(page.locator('.pitch-lane__breath[data-cue="true"]')).toHaveCount(1);
   await expect(cue(page)).toHaveAttribute('data-active', 'false', { timeout: 10000 });
   await expect(page.locator('.lyrics [data-cue="true"]')).toHaveCount(0);
+  // "Breathe next" first, then the solid "Breathe" during the breath, then off.
+  expect((await phases()).slice(0, 4)).toEqual(['none', 'next', 'now', 'none']);
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect(cue(page)).toHaveAttribute('data-active', 'false');
   await expect(page.locator('.lyrics [data-cue="true"]')).toHaveCount(0);
@@ -138,7 +164,9 @@ for (const viewport of [
     await expect(cue(page)).toHaveAttribute('data-active', 'false', { timeout: 5000 });
     await expect(cue(page)).toHaveAttribute('data-active', 'true', { timeout: 10000 });
     await expect(cue(page)).toBeVisible();
-    await expect(cue(page)).toHaveCSS('opacity', '1');
+    // The solid "Breathe" during a breath (the rest after "deep" lasts 1.2 s).
+    await expect(cue(page)).toHaveAttribute('data-phase', 'now', { timeout: 10000 });
+    await expect(cue(page)).toHaveCSS('opacity', '1', { timeout: 10000 });
 
     const lane = await boxOf(page.locator('.pitch-lane'));
     const cueBox = await boxOf(cue(page));

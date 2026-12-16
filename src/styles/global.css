@@ -1089,16 +1089,21 @@ input[type='checkbox'] {
   content: attr(data-label);
 }
 
-/* Centred on the playhead (470 / 800), just below the row of ’ marks. */
+/* Centred on the playhead (470 / 800), just below the row of ’ marks. Both words sit in one
+   grid cell, so the pill is always as wide as the longer one; the border is always there, so
+   switching from the outlined "Breathe next" to the solid "Breathe" changes no size. */
 .pitch-lane__breath-cue {
   position: absolute;
   top: calc(100% * 10 / 280 + var(--lane-label-size) * 0.8 + 4px);
   left: 58.75%;
   transform: translateX(-50%);
-  padding: 4px 12px;
+  display: inline-grid;
+  justify-items: center;
+  padding: 2px 10px;
+  border: 2px solid var(--accent);
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--bg);
+  background: transparent;
+  color: var(--accent);
   font-family: var(--font-body);
   font-size: var(--lane-label-size);
   font-weight: 700;
@@ -1109,12 +1114,38 @@ input[type='checkbox'] {
   transition: opacity 120ms ease-out;
 }
 
-.pitch-lane__breath-cue::before {
-  content: attr(data-label);
+.pitch-lane__breath-cue::before,
+.pitch-lane__breath-cue::after {
+  grid-area: 1 / 1;
 }
 
-.pitch-lane__breath-cue[data-active='true'] {
+.pitch-lane__breath-cue::before {
+  content: attr(data-label-next);
+}
+
+.pitch-lane__breath-cue::after {
+  content: attr(data-label);
+  visibility: hidden;
+}
+
+/* Pre-cue: outlined and dim, "Breathe next". */
+.pitch-lane__breath-cue[data-phase='next'] {
+  opacity: 0.75;
+}
+
+/* The breath itself: solid, "Breathe". */
+.pitch-lane__breath-cue[data-phase='now'] {
   opacity: 1;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.pitch-lane__breath-cue[data-phase='now']::before {
+  visibility: hidden;
+}
+
+.pitch-lane__breath-cue[data-phase='now']::after {
+  visibility: visible;
 }
 
 @media (prefers-reduced-motion: reduce) {

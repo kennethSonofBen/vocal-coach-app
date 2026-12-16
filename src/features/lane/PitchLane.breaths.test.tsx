@@ -45,7 +45,7 @@ const breath = (
   source,
   afterSyllable: -1,
   cueFromQuarter: fromQuarter - 1,
-  cueToQuarter: Math.min(toQuarter, fromQuarter + 1),
+  cueToQuarter: Math.min(toQuarter, fromQuarter + 2),
 });
 
 /** A 4-quarter rest (tinted for two beats), a short breath, and one out of the preview window. */
@@ -120,12 +120,13 @@ function setup(breaths?: BreathPoint[]) {
       cue: m.getAttribute('data-cue'),
     }));
   const cue = () => q('.pitch-lane__breath-cue')[0]?.getAttribute('data-active');
+  const phase = () => q('.pitch-lane__breath-cue')[0]?.getAttribute('data-phase');
   /** Moves the playhead to `position` and runs one frame. */
   const frameAt = (position: number) => {
     stub.setPosition(position);
     frames.runFrame();
   };
-  return { ...stub, ...utils, q, tints, marks, cue, frameAt };
+  return { ...stub, ...utils, q, tints, marks, cue, phase, frameAt };
 }
 
 describe('PitchLane breaths (VC-039)', () => {
@@ -185,6 +186,8 @@ describe('PitchLane breaths (VC-039)', () => {
     expect(cue.parentElement).toHaveClass('pitch-lane');
     expect(cue).toHaveAttribute('aria-hidden', 'true');
     expect(cue).toHaveAttribute('data-label', 'Breathe');
+    expect(cue).toHaveAttribute('data-label-next', 'Breathe next');
+    expect(cue).toHaveAttribute('data-phase', 'none');
     expect(cue.textContent).toBe('');
     const block = q('.pitch-lane-block')[0];
     expect([...block.children].map((c) => c.className)).toEqual([
@@ -193,28 +196,50 @@ describe('PitchLane breaths (VC-039)', () => {
     ]);
   });
 
-  it('cue: false while stopped, true inside a cue window while running, false after it', () => {
-    const { cue, startRun, endRun, clearLane, frameAt, tints, marks } = setup(BREATHS);
+  it('cue: false while stopped; "next" the beat before a breath, "now" during it; false after', () => {
+    const { cue, phase, startRun, endRun, clearLane, frameAt, tints, marks } = setup(BREATHS);
     expect(cue()).toBe('false');
+    expect(phase()).toBe('none');
     startRun();
     frameAt(-0.5);
     expect(cue()).toBe('false');
-    frameAt(0.5); // the rest's window 0–2
+    expect(phase()).toBe('none');
+    frameAt(0.5); // the beat before the rest at 1: the pre-cue
     expect(cue()).toBe('true');
+    expect(phase()).toBe('next');
     expect(tints().map((t) => t.cue)).toEqual(['true', null]);
     expect(marks().map((m) => m.cue)).toEqual(['true', null]);
-    frameAt(2); // the rest's window has ended; the punctuation's starts at 1.5
-    expect(cue()).toBe('true');
-    expect(tints().find((t) => t.cue === 'true')?.source).toBe('punctuation');
-    frameAt(3.2);
+    frameAt(1); // the rest has started: lit
+    expect(phase()).toBe('now');
+    frameAt(2); // still the rest (first window wins over the punctuation's pre-cue 1.5–2.5)
+    expect(phase()).toBe('now');
+    expect(tints().find((t) => t.cue === 'true')?.source).toBe('rest');
+    frameAt(3.2); // both windows are over
     expect(cue()).toBe('false');
+    expect(phase()).toBe('none');
     expect(tints().every((t) => t.cue === null)).toBe(true);
-    frameAt(6);
-    expect(cue()).toBe('true');
+    frameAt(6); // the beat before the phrase breath at 6.5
+    expect(phase()).toBe('next');
+    frameAt(6.6);
+    expect(phase()).toBe('now');
     endRun();
     expect(cue()).toBe('false');
+    expect(phase()).toBe('none');
     clearLane();
     expect(cue()).toBe('false');
+  });
+
+  it('the punctuation breath lights on its own once the rest window is over', () => {
+    const { phase, startRun, frameAt, tints } = setup([
+      breath('rest', 1, 2),
+      breath('punctuation', 2.5, 3),
+    ]);
+    startRun();
+    frameAt(2); // the rest's window 0–2 has ended; the punctuation's pre-cue runs 1.5–2.5
+    expect(phase()).toBe('next');
+    expect(tints().find((t) => t.cue === 'true')?.source).toBe('punctuation');
+    frameAt(2.5);
+    expect(phase()).toBe('now');
   });
 
   it('marks move with the window while running', () => {

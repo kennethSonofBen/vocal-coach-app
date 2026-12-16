@@ -14,7 +14,8 @@ export interface BreathPoint {
   source: BreathSource;
   /** Index in `syllables` of the syllable sung just before the breath, or -1. */
   afterSyllable: number;
-  /** The cue is lit for cueFromQuarter <= position < cueToQuarter. */
+  /** The cue shows for cueFromQuarter <= position < cueToQuarter: "Breathe next" during the beat
+   * before `fromQuarter`, then "Breathe" during the breath itself (see `breathCuePhase`). */
   cueFromQuarter: number;
   cueToQuarter: number;
 }
@@ -224,7 +225,8 @@ export function breathPoints(
         source: b.source!,
         afterSyllable: b.afterSyllable,
         cueFromQuarter: from - beat,
-        cueToQuarter: Math.min(to, from + beat),
+        // The breath itself, as far as the tint goes (two beats into a long rest).
+        cueToQuarter: Math.min(to, from + 2 * beat),
       };
     });
 }
@@ -234,9 +236,42 @@ export function breathCue(points: BreathPoint[], position: number): number {
   return points.findIndex((p) => p.cueFromQuarter <= position && position < p.cueToQuarter);
 }
 
+/** Which cue shows at `position`: the breath's index, and `next` during the beat before it or
+ * `now` during the breath itself. Undefined outside every cue window. */
+export function breathCuePhase(
+  points: BreathPoint[],
+  position: number,
+): { index: number; phase: 'next' | 'now' } | undefined {
+  const index = breathCue(points, position);
+  if (index < 0) return undefined;
+  return { index, phase: position < points[index].fromQuarter ? 'next' : 'now' };
+}
+
 /** One beat at the breath, in quarters (the cue starts one beat before it). */
 export const breathBeat = (p: BreathPoint) => p.fromQuarter - p.cueFromQuarter;
 
 /** Where the breath's tint ends: at most two beats into it, so long rests aren't fully tinted. */
 export const breathTintEnd = (p: BreathPoint) =>
   Math.min(p.toQuarter, p.fromQuarter + 2 * breathBeat(p));
+
+/**
+ * The notes with the breaths cut out (VC-039 fix): each note sounding across a breath's
+ * `fromQuarter` ends there, so a breath taken from a note is a real gap in the lane, the scoring
+ * and the guide voice. Breaths in a rest already sit in a gap and change nothing. Returns `notes`
+ * itself when no note changes.
+ */
+export function breathNotes(notes: Note[], points: BreathPoint[]): Note[] {
+  if (points.length === 0) return notes;
+  let changed = false;
+  const result = notes.map((note) => {
+    const end = note.startQuarter + note.durationQuarter;
+    let cut = end;
+    for (const p of points) {
+      if (note.startQuarter < p.fromQuarter && p.fromQuarter < cut) cut = p.fromQuarter;
+    }
+    if (cut === end) return note;
+    changed = true;
+    return { ...note, durationQuarter: cut - note.startQuarter };
+  });
+  return changed ? result : notes;
+}
