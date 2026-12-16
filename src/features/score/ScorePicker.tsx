@@ -17,6 +17,7 @@ import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
 import { downloadFile } from './downloadFile.ts';
 import { LyricEditor } from './LyricEditor.tsx';
+import { ScoreDetailsEditor } from './ScoreDetailsEditor.tsx';
 
 export interface ScorePickerProps {
   /** Called when a part is selected (by the user, or automatically for a single-part score), and
@@ -38,6 +39,7 @@ const SCANNED_NOTICE =
 const REUSED_NOTICE =
   'Opened your saved scan of this file. To scan it again, remove it from Recent scans.';
 const SAVED_NOTE = 'Your lyric changes are saved.';
+const DETAILS_SAVED_NOTE = 'Your part name and tempo changes are saved.';
 const NOT_SAVED_NOTE =
   'Your changes could not be saved in Recent scans. Use Download .mxl to keep them.';
 
@@ -81,6 +83,12 @@ interface Keep {
   partId: string | undefined;
   voice: string | undefined;
 }
+
+/** Which editor is open: lyrics (VC-041) or part names and tempo (VC-044). */
+type EditorKind = 'lyrics' | 'details';
+
+/** The outcome of the last edit save: which editor saved, or that saving failed. */
+type SavedState = EditorKind | 'failed';
 
 /** A new Recent scans list to show; undefined `recent` means the list is empty. */
 interface ListUpdate {
@@ -148,11 +156,12 @@ export function ScorePicker({
   const [reusedNotice, setReusedNotice] = useState(false);
   /** The loaded scan's entry (id, name and current bytes), which "Edit lyrics" edits. */
   const [scanEntry, setScanEntry] = useState<ScanEntry>();
-  /** True while the lyric editor is open. */
-  const [editing, setEditing] = useState(false);
-  /** The outcome of the last lyric save, shown in the status slot. */
-  const [saved, setSaved] = useState<'saved' | 'failed'>();
+  /** The editor that is open, if any. */
+  const [editing, setEditing] = useState<EditorKind>();
+  /** The outcome of the last edit save, shown in the status slot. */
+  const [saved, setSaved] = useState<SavedState>();
   const editButton = useRef<HTMLButtonElement>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
   const listCount = useRef(0);
   const loadCount = useRef(0);
   const scanAbort = useRef<AbortController>(undefined);
@@ -247,7 +256,7 @@ export function ScorePicker({
       reused?: boolean;
       update?: ListUpdate;
       keep?: Keep;
-      savedState?: 'saved' | 'failed';
+      savedState?: SavedState;
     },
   ) => {
     setScore(written);
@@ -257,7 +266,7 @@ export function ScorePicker({
     setScanEntry(fromScan ? entry : undefined);
     setReusedNotice(reused);
     setSaved(savedState);
-    setEditing(false);
+    setEditing(undefined);
     if (update) setRecent(update.recent);
     onClear?.();
     setError(undefined);
@@ -311,7 +320,7 @@ export function ScorePicker({
    * Saves the edited scan in place of its Recent scans entry (save before show, as a scan), then
    * shows it with the same part and voice selected and the save's outcome in the status slot.
    */
-  const saveEdited = async (bytes: Uint8Array) => {
+  const saveEdited = async (bytes: Uint8Array, kind: EditorKind) => {
     if (!scanEntry) return;
     const load = ++loadCount.current;
     const buffer = bytes.slice().buffer;
@@ -338,18 +347,21 @@ export function ScorePicker({
       reused: reusedNotice,
       update,
       keep,
-      savedState: update ? 'saved' : 'failed',
+      savedState: update ? kind : 'failed',
     });
   };
 
+  /** Closes the editor and returns focus to the button that opened it. */
   const closeEditor = () => {
-    setEditing(false);
-    editButton.current?.focus();
+    const opener = editing === 'details' ? detailsButton : editButton;
+    setEditing(undefined);
+    opener.current?.focus();
   };
 
   const saveEditor = (bytes: Uint8Array) => {
+    const kind = editing ?? 'lyrics';
     closeEditor();
-    void saveEdited(bytes);
+    void saveEdited(bytes, kind);
   };
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -506,9 +518,9 @@ export function ScorePicker({
             {NOT_SAVED_NOTE}
           </p>
         ) : (
-          saved === 'saved' && (
+          saved !== undefined && (
             <p role="status" className="banner banner--info">
-              {SAVED_NOTE}
+              {saved === 'details' ? DETAILS_SAVED_NOTE : SAVED_NOTE}
             </p>
           )
         )}
@@ -564,9 +576,19 @@ export function ScorePicker({
               ref={editButton}
               type="button"
               className="btn btn--secondary"
-              onClick={() => setEditing(true)}
+              onClick={() => setEditing('lyrics')}
             >
               Edit lyrics
+            </button>
+          )}{' '}
+          {scanEntry && (
+            <button
+              ref={detailsButton}
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setEditing('details')}
+            >
+              Edit details
             </button>
           )}
         </p>
@@ -627,7 +649,15 @@ export function ScorePicker({
           )}
         </>
       )}
-      {score && editing && scanEntry && (
+      {score && editing === 'details' && scanEntry && (
+        <ScoreDetailsEditor
+          title={score.title ?? scanEntry.name}
+          bytes={new Uint8Array(scanEntry.bytes)}
+          onSave={saveEditor}
+          onClose={closeEditor}
+        />
+      )}
+      {score && editing === 'lyrics' && scanEntry && (
         <LyricEditor
           title={score.title ?? scanEntry.name}
           bytes={new Uint8Array(scanEntry.bytes)}

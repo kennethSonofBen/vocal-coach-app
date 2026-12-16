@@ -560,7 +560,7 @@ input[type='checkbox'] {
   overflow: hidden;
 }
 
-/* "Download .mxl" and "Edit lyrics" share one row (VC-041). */
+/* "Download .mxl", "Edit lyrics" and "Edit details" share one row (VC-041, VC-044). */
 .score-picker__file-actions {
   display: flex;
   flex-wrap: wrap;
@@ -675,6 +675,57 @@ input[type='checkbox'] {
 /* An outline, so the selected field keeps its size. */
 .lyric-field--selected .lyric-field__input {
   outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* VC-044: the details editor. Each "Listed as" line is one line high, so typing never moves
+   the fields; an invalid BPM gets an outline, so the field keeps its size. */
+.details-editor__group {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  min-width: 0;
+}
+
+.details-editor__field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.details-editor__field label {
+  font-weight: 600;
+}
+
+.details-editor__name {
+  width: 100%;
+  max-width: 32ch;
+  min-width: 0;
+}
+
+.details-editor__bpm {
+  width: 10ch;
+  min-width: 0;
+}
+
+.details-editor__listed {
+  /* No min-content width from the text, so a long name can't widen the dialog. */
+  contain: inline-size;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.details-editor__hint {
+  margin: 0;
+}
+
+.details-editor__bpm[aria-invalid='true'] {
+  outline: 2px solid var(--miss);
   outline-offset: 1px;
 }
 

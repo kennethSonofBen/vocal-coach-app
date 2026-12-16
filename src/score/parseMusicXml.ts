@@ -21,6 +21,8 @@ interface RawTempo {
   measureIndex: number;
   offsetQuarter: number;
   bpm: number;
+  /** The `<sound>` element the tempo comes from (VC-044 rewrites it). */
+  sound: Element;
 }
 interface RawMeasure {
   number: string;
@@ -202,7 +204,7 @@ function parsePart(part: Element): RawPart {
     const addTempo = (sound: Element) => {
       const bpm = Number(sound.getAttribute('tempo'));
       if (sound.hasAttribute('tempo') && Number.isFinite(bpm) && bpm > 0) {
-        tempos.push({ measureIndex, offsetQuarter: toQuarter(pos), bpm });
+        tempos.push({ measureIndex, offsetQuarter: toQuarter(pos), bpm, sound });
       }
     };
 
@@ -337,18 +339,35 @@ function buildMeasures(rawParts: RawPart[]): Measure[] {
   return measures;
 }
 
-function buildTempos(rawParts: RawPart[], measures: Measure[]): TempoMark[] {
+/** A `<sound tempo>` of the score at its position (VC-044). */
+export interface TempoSound {
+  startQuarter: number;
+  measureIndex: number;
+  bpm: number;
+  sound: Element;
+}
+
+/** Every tempo `<sound>` of every part, sorted by position (stable: part order, then file order). */
+function sortedTempoSounds(rawParts: RawPart[], measures: Measure[]): TempoSound[] {
   const all = rawParts
     .flatMap((p) => p.tempos)
     .map((t) => ({
       startQuarter: measures[t.measureIndex].startQuarter + t.offsetQuarter,
+      measureIndex: t.measureIndex,
       bpm: t.bpm,
+      sound: t.sound,
     }));
-  const sorted = all
+  return all
     .map((t, i) => ({ t, i }))
     .sort((a, b) => a.t.startQuarter - b.t.startQuarter || a.i - b.i)
     .map(({ t }) => t);
-  return sorted.filter((t, i) => i === 0 || t.startQuarter !== sorted[i - 1].startQuarter);
+}
+
+function buildTempos(rawParts: RawPart[], measures: Measure[]): TempoMark[] {
+  const sorted = sortedTempoSounds(rawParts, measures);
+  return sorted
+    .filter((t, i) => i === 0 || t.startQuarter !== sorted[i - 1].startQuarter)
+    .map(({ startQuarter, bpm }) => ({ startQuarter, bpm }));
 }
 
 function compareNotes(a: Note, b: Note): number {
@@ -361,6 +380,15 @@ export function parseMusicXml(xml: string): Score {
   if (doc.getElementsByTagName('parsererror').length > 0 || !doc.documentElement) {
     throw new ScoreParseError('This file is not a valid MusicXML file.');
   }
+  return parseMusicXmlDocument(doc);
+}
+
+/** The score-parts and their parsed parts; throws `ScoreParseError` like `parseMusicXml`. */
+function readParts(doc: Document): {
+  root: Element;
+  scoreParts: Element[];
+  rawParts: RawPart[];
+} {
   const root = doc.documentElement;
   if (root.localName === 'score-timewise') {
     throw new ScoreParseError('Cannot open this score: timewise MusicXML is not supported.');
@@ -381,7 +409,22 @@ export function parseMusicXml(xml: string): Score {
     const el = partElements.find((p) => p.getAttribute('id') === id);
     return el ? parsePart(el) : { notes: [], measures: [], tempos: [] };
   });
+  return { root, scoreParts, rawParts };
+}
 
+/**
+ * Every tempo `<sound>` with its position, from the same walk as `parseMusicXmlDocument`: the
+ * sounds sharing a `startQuarter` form exactly one entry of `score.tempos`, whose BPM is the
+ * first one's. Throws `ScoreParseError` like `parseMusicXml`.
+ */
+export function readTempoSounds(doc: Document): TempoSound[] {
+  const { rawParts } = readParts(doc);
+  return sortedTempoSounds(rawParts, buildMeasures(rawParts));
+}
+
+/** Parses a parsed partwise MusicXML document into a `Score`. Throws `ScoreParseError`. */
+export function parseMusicXmlDocument(doc: Document): Score {
+  const { root, scoreParts, rawParts } = readParts(doc);
   const measures = buildMeasures(rawParts);
   const parts: Part[] = scoreParts.map((sp, i) => ({
     id: sp.getAttribute('id') ?? `P${i + 1}`,
