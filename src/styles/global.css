@@ -560,8 +560,8 @@ input[type='checkbox'] {
   overflow: hidden;
 }
 
-/* "Download .mxl", "Edit lyrics", "Edit details" and "Revert to scan" share one row, wrapping
-   at narrow widths (VC-041, VC-044, VC-045). */
+/* "Download .mxl", "Edit lyrics", "Edit details", "Edit notes" and "Revert to scan" share one
+   row, wrapping at narrow widths (VC-041, VC-044, VC-043, VC-045). */
 .score-picker__file-actions {
   display: flex;
   flex-wrap: wrap;
@@ -752,6 +752,111 @@ input[type='checkbox'] {
 .details-editor__bpm[aria-invalid='true'] {
   outline: 2px solid var(--miss);
   outline-offset: 1px;
+}
+
+/* VC-043: the notes editor. The nav wraps; each row is two lines below 560 px (label and
+   "was", then the selects) and one line from 560 px. "was" has a fixed width and is always
+   rendered, so nothing in a row moves when it appears. */
+.pitch-editor__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.pitch-editor__nav label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.pitch-editor__nav select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pitch-editor__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pitch-editor__hint {
+  margin: 0;
+}
+
+.pitch-editor__voice {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pitch-editor__voice-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pitch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9ch;
+  grid-template-areas:
+    'label was'
+    'pick pick';
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.pitch-row__label {
+  grid-area: label;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pitch-row__selects,
+.pitch-row__tied {
+  grid-area: pick;
+  min-width: 0;
+}
+
+.pitch-row__selects {
+  display: flex;
+  gap: 8px;
+}
+
+.pitch-row__tied {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.pitch-row__was {
+  grid-area: was;
+  width: 9ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+@media (min-width: 560px) {
+  .pitch-row {
+    grid-template-columns: 16ch minmax(0, 1fr) 9ch;
+    grid-template-areas: 'label pick was';
+  }
+}
+
+.pitch-editor__count {
+  flex: none;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hero {

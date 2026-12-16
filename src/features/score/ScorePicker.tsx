@@ -17,6 +17,7 @@ import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
 import { downloadFile } from './downloadFile.ts';
 import { LyricEditor } from './LyricEditor.tsx';
+import { PitchEditor } from './PitchEditor.tsx';
 import { RevertScanDialog } from './RevertScanDialog.tsx';
 import { ScoreDetailsEditor } from './ScoreDetailsEditor.tsx';
 
@@ -41,6 +42,7 @@ const REUSED_NOTICE =
   'Opened your saved scan of this file. To scan it again, remove it from Recent scans.';
 const SAVED_NOTE = 'Your lyric changes are saved.';
 const DETAILS_SAVED_NOTE = 'Your part name and tempo changes are saved.';
+const NOTES_SAVED_NOTE = 'Your note changes are saved.';
 const REVERTED_NOTE = 'Reverted to the original scan.';
 const NOT_SAVED_NOTE =
   'Your changes could not be saved in Recent scans. Use Download .mxl to keep them.';
@@ -87,8 +89,8 @@ interface Keep {
   voice: string | undefined;
 }
 
-/** Which editor is open: lyrics (VC-041) or part names and tempo (VC-044). */
-type EditorKind = 'lyrics' | 'details';
+/** Which editor is open: lyrics (VC-041), part names and tempo (VC-044) or pitches (VC-043). */
+type EditorKind = 'lyrics' | 'details' | 'notes';
 
 /** Which dialog is open: an editor, or the "Revert to scan" confirmation (VC-045). */
 type OpenDialog = EditorKind | 'revert';
@@ -168,6 +170,7 @@ export function ScorePicker({
   const [saved, setSaved] = useState<SavedState>();
   const editButton = useRef<HTMLButtonElement>(null);
   const detailsButton = useRef<HTMLButtonElement>(null);
+  const notesButton = useRef<HTMLButtonElement>(null);
   const revertButton = useRef<HTMLButtonElement>(null);
   const listCount = useRef(0);
   const loadCount = useRef(0);
@@ -373,13 +376,19 @@ export function ScorePicker({
   /** Closes the dialog and returns focus to the button that opened it. */
   const closeEditor = () => {
     const opener =
-      editing === 'details' ? detailsButton : editing === 'revert' ? revertButton : editButton;
+      editing === 'details'
+        ? detailsButton
+        : editing === 'notes'
+          ? notesButton
+          : editing === 'revert'
+            ? revertButton
+            : editButton;
     setEditing(undefined);
     opener.current?.focus();
   };
 
   const saveEditor = (bytes: Uint8Array) => {
-    const kind = editing === 'details' ? 'details' : 'lyrics';
+    const kind = editing === 'details' || editing === 'notes' ? editing : 'lyrics';
     closeEditor();
     saveEdited(bytes, kind);
   };
@@ -549,9 +558,11 @@ export function ScorePicker({
             <p role="status" className="banner banner--info">
               {saved === 'details'
                 ? DETAILS_SAVED_NOTE
-                : saved === 'reverted'
-                  ? REVERTED_NOTE
-                  : SAVED_NOTE}
+                : saved === 'notes'
+                  ? NOTES_SAVED_NOTE
+                  : saved === 'reverted'
+                    ? REVERTED_NOTE
+                    : SAVED_NOTE}
             </p>
           )
         )}
@@ -620,6 +631,16 @@ export function ScorePicker({
               onClick={() => setEditing('details')}
             >
               Edit details
+            </button>
+          )}{' '}
+          {scanEntry && (
+            <button
+              ref={notesButton}
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setEditing('notes')}
+            >
+              Edit notes
             </button>
           )}{' '}
           {/* Always shown with the editors and only disabled, so the row never changes (VC-045). */}
@@ -694,6 +715,14 @@ export function ScorePicker({
       )}
       {score && editing === 'details' && scanEntry && (
         <ScoreDetailsEditor
+          title={score.title ?? scanEntry.name}
+          bytes={new Uint8Array(scanEntry.bytes)}
+          onSave={saveEditor}
+          onClose={closeEditor}
+        />
+      )}
+      {score && editing === 'notes' && scanEntry && (
+        <PitchEditor
           title={score.title ?? scanEntry.name}
           bytes={new Uint8Array(scanEntry.bytes)}
           onSave={saveEditor}

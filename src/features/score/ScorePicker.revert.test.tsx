@@ -126,7 +126,7 @@ describe('VC-045: the Revert to scan button', () => {
       within(row)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Download .mxl', 'Edit lyrics', 'Edit details', 'Revert to scan']);
+    ).toEqual(['Download .mxl', 'Edit lyrics', 'Edit details', 'Edit notes', 'Revert to scan']);
     expect(revertButton()).toHaveClass('btn', 'btn--secondary');
     expect(revertButton()).toBeDisabled();
   });
