@@ -1,6 +1,15 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  loopLabel,
+  noteTitle,
+  stripLabel,
+  summarizeRun,
+  type BarSpan,
+  type RunSummary,
+} from '../../audio/runSummary.ts';
 import type { RunResult } from '../../audio/scoring.ts';
 import { hitPercent } from '../../components/meters.ts';
+import type { Measure } from '../../score/types.ts';
 import type { ScoringController } from './scoringController.ts';
 
 export interface ScoringPanelProps {
@@ -11,7 +20,15 @@ export interface ScoringPanelProps {
   onUserOffsetMsChange?: (ms: number) => void;
   /** Extra settings (VC-024: latency calibration), the last item of the settings row. */
   children?: ReactNode;
+  /** The score's performed measures, for the bar numbers of the run summary (VC-023). */
+  measures?: readonly Measure[];
+  /** The "Loop bar(s) …" shortcut: called with the missed bars' printed numbers. */
+  onLoopBars?: (range: BarSpan) => void;
 }
+
+const NO_MEASURES: readonly Measure[] = [];
+/** Above this many notes the strip cells lose their gaps. */
+const DENSE_STRIP_NOTES = 48;
 
 const MIN_OFFSET_MS = -200;
 const MAX_OFFSET_MS = 500;
@@ -24,14 +41,75 @@ function summaryText(result: RunResult): string {
   return `${prefix}: ${result.hits} of ${result.scorable} notes hit (${Math.round(result.ratio * 100)}%)`;
 }
 
+/** The run summary (VC-023): big percent, note-by-note strip and the loop shortcut row. */
+function RunSummaryBlock({
+  summary,
+  onLoopBars,
+}: {
+  summary: RunSummary;
+  onLoopBars?: (range: BarSpan) => void;
+}) {
+  const { missedBars } = summary;
+  return (
+    <div className="run-summary">
+      <p className="run-summary__percent" aria-hidden="true">
+        {`${summary.percent}%`}
+        <span className="run-summary__unit"> hit</span>
+      </p>
+      <div
+        className="run-strip"
+        role="img"
+        aria-label={stripLabel(summary)}
+        data-dense={summary.notes.length > DENSE_STRIP_NOTES ? 'true' : undefined}
+      >
+        {summary.notes.map((note) => (
+          <span
+            key={note.targetIndex}
+            className="run-strip__note"
+            aria-hidden="true"
+            data-status={note.status}
+            data-bar={note.bar}
+            title={noteTitle(note)}
+          />
+        ))}
+      </div>
+      <div className="run-summary__action">
+        {missedBars && onLoopBars ? (
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => onLoopBars(missedBars)}
+          >
+            {loopLabel(missedBars)}
+          </button>
+        ) : (
+          summary.counts.miss === 0 && <p className="muted">No missed bars</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Live hit/miss feedback while a part plays, and a summary after each run. */
 export function ScoringPanel({
   controller,
   userOffsetMs = 0,
   onUserOffsetMsChange,
   children,
+  measures = NO_MEASURES,
+  onLoopBars,
 }: ScoringPanelProps) {
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+  const { report } = snapshot;
+  const runSummary = useMemo(
+    () => (report ? summarizeRun(report, measures) : undefined),
+    [report, measures],
+  );
+  const showSummary =
+    !snapshot.running &&
+    snapshot.summary !== undefined &&
+    runSummary !== undefined &&
+    snapshot.summary.scorable > 0;
   // Local text, so partial input such as "-" can be typed.
   const [offset, setOffset] = useState(() => String(userOffsetMs));
   // A new value from outside (a measurement, or the clamped value) replaces the text, unless the
@@ -75,6 +153,8 @@ export function ScoringPanel({
               )}
             </div>
           </>
+        ) : showSummary ? (
+          <RunSummaryBlock summary={runSummary} onLoopBars={onLoopBars} />
         ) : (
           !snapshot.summary && <p className="muted">Play with the microphone on to be scored.</p>
         )}

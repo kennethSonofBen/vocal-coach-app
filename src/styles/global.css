@@ -1146,10 +1146,73 @@ input[type='checkbox'] {
   background: var(--accent);
 }
 
-/* VC-025: the status block is reserved to the running layout (hits line, progress bar, pill
-   slot), and the run line to two lines, so the card keeps one height across a run. */
+/* VC-025: the status block is reserved to its tallest layout, the run summary (VC-023: percent
+   line, strip, 44px action row); the running layout (hits line, progress bar, 28px pill slot)
+   fits inside it. The run line is reserved to two lines, so the card keeps one height. */
 .scoring-card__status {
-  min-height: calc(1.75rem * 1.2 + 8px + 24px + 28px);
+  min-height: calc(1.75rem * 1.2 + 8px + 24px + 44px);
+}
+
+/* Run summary (VC-023). Nothing in it changes size by content. */
+.run-summary__percent {
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.run-summary__unit {
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.run-strip {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin: 12px 0;
+}
+
+.run-strip[data-dense='true'] {
+  gap: 0;
+}
+
+.run-strip__note {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 2px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.run-strip__note[data-status='hit'] {
+  background: var(--pitch);
+  box-shadow: none;
+}
+
+.run-strip__note[data-status='miss'] {
+  background: var(--miss);
+  box-shadow: none;
+}
+
+.run-summary__action {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  min-width: 0;
+}
+
+/* Block, not inline-flex, so a long label ends in an ellipsis; the line height fills the 44px
+   minimum (8px padding and a 1px border on each side). */
+.run-summary__action .btn {
+  display: block;
+  line-height: calc(var(--target) - 18px);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .scoring-card__live {

@@ -19,7 +19,7 @@ export function positionAt(anchor: PlaybackAnchor, map: TempoMap, contextTime: n
 }
 
 /** Index of the last measure starting at or before `quarter` (0 before the first one). */
-export function measureIndexAt(measures: Measure[], quarter: number): number {
+export function measureIndexAt(measures: readonly Measure[], quarter: number): number {
   let index = 0;
   for (let i = 0; i < measures.length; i++) {
     if (measures[i].startQuarter > quarter) break;

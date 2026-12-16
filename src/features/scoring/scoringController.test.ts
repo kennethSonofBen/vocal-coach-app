@@ -467,3 +467,84 @@ describe('VC-022 lane data', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe('VC-023: run report', () => {
+  it('a stopped run sets report with report.result === summary and the run targets', () => {
+    const { controller, start } = setup();
+    start();
+    expect(controller.getSnapshot().report).toBeUndefined();
+    controller.addReading(A4, 0.5);
+    controller.addReading(null, 1.05);
+    controller.endRun(false);
+    const snap = controller.getSnapshot();
+    expect(snap.report).toBeDefined();
+    expect(snap.report!.result).toBe(snap.summary);
+    expect(snap.report!.targets.map((t) => t.startQuarter)).toEqual([0, 1]);
+    expect(snap.report!.fromQuarter).toBe(0);
+    expect(snap.report!.toQuarter).toBeUndefined();
+    expect(snap.report!.result.completed).toBe(false);
+  });
+
+  it('a completed run sets the report after the grace period, not before', () => {
+    const { controller, start } = setup({ analysisWindowSec: 0.2 });
+    start();
+    controller.addReading(A4, 0.6);
+    controller.endRun(true);
+    expect(controller.getSnapshot().report).toBeUndefined();
+    vi.advanceTimersByTime(1000);
+    const snap = controller.getSnapshot();
+    expect(snap.report!.result).toBe(snap.summary);
+    expect(snap.report!.result.completed).toBe(true);
+  });
+
+  it('a bar-range run keeps only that range in report.targets', () => {
+    const { controller } = setup();
+    const four = [0, 1, 2, 3].map((q) => ({ ...notes[0], startQuarter: q }));
+    controller.startRun({ player, notes: four, map, rate: 1, fromQuarter: 1, toQuarter: 3 });
+    controller.endRun(false);
+    const report = controller.getSnapshot().report!;
+    expect(report.targets.map((t) => t.startQuarter)).toEqual([1, 2]);
+    expect(report).toMatchObject({ fromQuarter: 1, toQuarter: 3 });
+  });
+
+  it('startRun drops the report', () => {
+    const { controller, start } = setup();
+    start();
+    controller.endRun(false);
+    expect(controller.getSnapshot().report).toBeDefined();
+    start();
+    expect(controller.getSnapshot().report).toBeUndefined();
+    expect('report' in controller.getSnapshot()).toBe(false);
+  });
+
+  it('clearReport drops only the report and notifies; without a report it does nothing', () => {
+    const { controller, listener, start } = setup();
+    controller.clearReport();
+    expect(listener).not.toHaveBeenCalled();
+    start();
+    controller.addReading(A4, 0.5);
+    controller.endRun(false);
+    const before = controller.getSnapshot();
+    const lane = controller.getLane();
+    listener.mockClear();
+    controller.clearReport();
+    expect(listener).toHaveBeenCalledTimes(1);
+    const after = controller.getSnapshot();
+    expect(after.report).toBeUndefined();
+    expect(after.summary).toBe(before.summary);
+    expect(after).toMatchObject({ hits: before.hits, judged: before.judged, running: false });
+    expect(controller.getLane()).toBe(lane);
+    listener.mockClear();
+    controller.clearReport();
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('clearLane keeps the report', () => {
+    const { controller, start } = setup();
+    start();
+    controller.endRun(false);
+    const report = controller.getSnapshot().report;
+    controller.clearLane();
+    expect(controller.getSnapshot().report).toBe(report);
+  });
+});

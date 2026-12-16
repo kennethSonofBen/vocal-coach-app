@@ -49,6 +49,10 @@ export interface PlaybackControlsProps {
   mixOverride?: MixOverride;
   /** Plays the first note on "Hear first note"; tests pass a spy. */
   playTone?: (ctx: AudioContextLike, midi: number) => ReferenceTone;
+  /** Sets From bar, To bar and Loop (VC-023's "Loop bar(s) …" shortcut), stopping playback
+   * first, and focuses Play. Applied once per new object, so the same values in a new object
+   * apply again. It never starts playback. */
+  rangeRequest?: { from: string; to: string };
 }
 
 export interface MixOverride {
@@ -143,6 +147,7 @@ export function PlaybackControls({
   onStop,
   mixOverride,
   playTone = playReferenceTone,
+  rangeRequest,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
@@ -158,6 +163,8 @@ export function PlaybackControls({
   const [pass, setPass] = useState(0);
   // Between two loop passes: the status stays `playing` (or `paused`), but nothing sounds.
   const [inGap, setInGap] = useState(false);
+  // Bumped by a range request, so Play is focused after the render it causes.
+  const [, setFocusTick] = useState(0);
   // Live copy of `inGap`: onEnded (a timer) enters the gap before React re-renders, so click
   // handlers decide from this ref, not from the render's `inGap`.
   const inGapRef = useRef(false);
@@ -173,6 +180,11 @@ export function PlaybackControls({
   const gapTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Starts the next loop pass with the current props; set each render.
   const nextPassRef = useRef<() => void>(() => {});
+  // Applies a range request with the current render's state and handlers; set each render.
+  const applyRangeRef = useRef<(request: { from: string; to: string }) => void>(() => {});
+  const playButtonRef = useRef<HTMLButtonElement>(null);
+  // Set when a range request wants Play focused once the fields are re-enabled and re-rendered.
+  const focusPlayRef = useRef(false);
   useEffect(() => {
     onRunEndRef.current = onRunEnd;
     loopRef.current = loop;
@@ -273,6 +285,18 @@ export function PlaybackControls({
     });
     return () => cancelAnimationFrame(frame);
   }, [status, inGap, score]);
+
+  // One application per request object (VC-023); `undefined` does nothing.
+  useEffect(() => {
+    if (rangeRequest) applyRangeRef.current(rangeRequest);
+  }, [rangeRequest]);
+
+  // After a range request has been applied and rendered (Play enabled again), Play gets focus.
+  useEffect(() => {
+    if (!focusPlayRef.current) return;
+    focusPlayRef.current = false;
+    playButtonRef.current?.focus();
+  });
 
   useEffect(() => {
     nextPassRef.current = () => {
@@ -415,6 +439,17 @@ export function PlaybackControls({
     onStop?.();
   };
 
+  applyRangeRef.current = ({ from, to }) => {
+    if (status !== 'stopped' || inGapRef.current) handleStop();
+    setFromBar(from);
+    setToBar(to);
+    setLoop(true);
+    loopRef.current = true;
+    focusPlayRef.current = true;
+    // The fields may not change (same values again): re-render anyway, so the focus effect runs.
+    setFocusTick((n) => n + 1);
+  };
+
   const handleLoop = (on: boolean) => {
     setLoop(on);
     loopRef.current = on;
@@ -444,6 +479,7 @@ export function PlaybackControls({
       <div className="transport__buttons">
         <button
           type="button"
+          ref={playButtonRef}
           className="btn btn--round btn--primary"
           onClick={handlePlayPause}
           disabled={status === 'stopped' && !range.ok}

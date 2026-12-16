@@ -63,6 +63,8 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   };
   const [progressive, setProgressive] = useState(false);
   const [progress, setProgress] = useState(initialProgress);
+  // The run summary's "Loop bar(s) …" request for the transport (VC-023); a new object per click.
+  const [loopRequest, setLoopRequest] = useState<{ from: string; to: string }>();
 
   // One scoring controller for the app's lifetime. The user offset and the run-end handler are
   // read when used (like refs), so changing them needs no new controller.
@@ -109,6 +111,9 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   const changeSelection = (next: ScoreSelection | undefined) => {
     scoring.flush();
     scoring.clearLane();
+    // The old run's strip and loop request don't belong to the new selection (VC-023).
+    scoring.clearReport();
+    setLoopRequest(undefined);
     setProgress(initialProgress());
     setSelection(next);
   };
@@ -202,6 +207,8 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                   controller={scoring}
                   userOffsetMs={userOffsetMs}
                   onUserOffsetMsChange={changeOffset}
+                  measures={selection.score.measures}
+                  onLoopBars={(range) => setLoopRequest({ ...range })}
                 >
                   <LatencyCalibration
                     audio={audio}
@@ -244,6 +251,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                   scoring.clearLane();
                 }}
                 mixOverride={mixOverride}
+                rangeRequest={loopRequest}
               />
             )}
           </div>

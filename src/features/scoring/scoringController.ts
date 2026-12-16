@@ -2,6 +2,7 @@
 // with useSyncExternalStore, so only it re-renders, and only when the shown values change.
 import type { TracePoint } from '../../audio/lane.ts';
 import { frequencyToMidi } from '../../audio/notes.ts';
+import type { RunReport } from '../../audio/runSummary.ts';
 import type { PartPlayer } from '../../audio/partPlayer.ts';
 import {
   buildTargets,
@@ -24,6 +25,9 @@ export interface ScoringSnapshot {
   last?: 'hit' | 'miss';
   /** The result of the last finished run, kept until the next run starts. */
   summary?: RunResult;
+  /** The last finished run's report (VC-023), set with `summary` (`report.result === summary`).
+   * Dropped by `startRun` and `clearReport`. */
+  report?: RunReport;
   running: boolean;
 }
 
@@ -74,11 +78,17 @@ export interface ScoringController {
   positionAtTime(contextTime: number): number | undefined;
   /** Drops the lane data and notifies subscribers (the snapshot is unchanged). */
   clearLane(): void;
+  /** Drops the run report and notifies subscribers; `summary` and the lane are kept. Does
+   * nothing without a report. */
+  clearReport(): void;
 }
 
 interface Run {
   player: Pick<PartPlayer, 'positionAtTime'>;
   scorer: RunScorer;
+  targets: ScoringTarget[];
+  fromQuarter: number;
+  toQuarter?: number;
 }
 
 interface MutableLane extends LaneData {
@@ -101,6 +111,7 @@ const sameSnapshot = (a: ScoringSnapshot, b: ScoringSnapshot) =>
   a.live === b.live &&
   a.last === b.last &&
   a.summary === b.summary &&
+  a.report === b.report &&
   a.running === b.running;
 
 export function createScoringController({
@@ -129,6 +140,7 @@ export function createScoringController({
     pendingTimer = undefined;
     if (!run) return;
     const result = run.scorer.finish(completed);
+    const { targets, fromQuarter, toQuarter } = run;
     run = undefined;
     if (lane) {
       for (const j of result.judgements) lane.judgements.set(j.targetIndex, j.hit);
@@ -139,6 +151,7 @@ export function createScoringController({
       judged: result.scorable,
       last: snapshot.last,
       summary: result,
+      report: { result, targets, fromQuarter, toQuarter },
       running: false,
     });
     onRunEnd?.(result);
@@ -152,7 +165,7 @@ export function createScoringController({
     startRun({ player, notes, map, rate, fromQuarter, toQuarter }) {
       flush();
       const targets = buildTargets(notes, map, { rate, fromQuarter, toQuarter });
-      run = { player, scorer: createRunScorer(targets) };
+      run = { player, scorer: createRunScorer(targets), targets, fromQuarter, toQuarter };
       lane = { targets, judgements: new Map(), trace: [], fromQuarter, running: true };
       update({ hits: 0, judged: 0, running: true });
     },
@@ -214,6 +227,12 @@ export function createScoringController({
       lane = undefined;
       // The snapshot doesn't change, so the lane and lyrics need their own notification.
       for (const listener of [...listeners]) listener();
+    },
+    clearReport() {
+      if (!snapshot.report) return;
+      const next = { ...snapshot };
+      delete next.report;
+      update(next);
     },
   };
 }
