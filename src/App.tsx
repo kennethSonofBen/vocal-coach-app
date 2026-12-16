@@ -24,6 +24,7 @@ import { loadLatencyOffset, saveLatencyOffset } from './features/scoring/latency
 import { AdvicePanel } from './features/scoring/AdvicePanel.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
 import { ScoringPanel } from './features/scoring/ScoringPanel.tsx';
+import { breathPoints } from './score/breaths.ts';
 import { lyricLines, lyricSyllables } from './score/lyrics.ts';
 import type { Score } from './score/types.ts';
 import { selectNotes } from './score/voices.ts';
@@ -149,6 +150,19 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
     [laneNotes, selection],
   );
   const lines = useMemo(() => lyricLines(syllables), [syllables]);
+  // Where to breathe (VC-039), from the performed notes of the selected part or voice.
+  const breaths = useMemo(
+    () =>
+      selection
+        ? breathPoints(
+            laneNotes,
+            selection.score.measures,
+            syllables,
+            buildTempoMap(selection.score.tempos),
+          )
+        : [],
+    [laneNotes, selection, syllables],
+  );
   const partChip =
     selectedPart &&
     `${selectedPart.name}${selection?.voice !== undefined ? `, voice ${selection.voice}` : ''}`;
@@ -163,6 +177,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
           : selectedPart.name
       }
       getContextTime={getContextTime}
+      breaths={breaths}
     >
       {syllables.length > 0 && (
         <Lyrics
@@ -170,6 +185,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
           syllables={syllables}
           lines={lines}
           getContextTime={getContextTime}
+          breaths={breaths}
         />
       )}
     </PitchLane>

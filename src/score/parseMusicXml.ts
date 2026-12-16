@@ -98,6 +98,15 @@ function parseLyrics(note: Element): Lyric[] {
   return lyrics;
 }
 
+/** The note has `<notations>/<articulations>/<breath-mark/>` or `<caesura/>` (VC-039). */
+function hasBreathMark(note: Element): boolean {
+  return childElements(note, 'notations').some((notations) =>
+    childElements(notations, 'articulations').some(
+      (a) => !!firstChild(a, 'breath-mark') || !!firstChild(a, 'caesura'),
+    ),
+  );
+}
+
 function tieTypes(note: Element): Set<string> {
   return new Set(childElements(note, 'tie').map((t) => t.getAttribute('type') ?? ''));
 }
@@ -253,8 +262,11 @@ function parsePart(part: Element): RawPart {
           const key = `${voice}|${midi}`;
           const open = openTies.get(key);
 
+          const breath = hasBreathMark(el);
+
           if (ties.has('stop') && open) {
             open.durationQuarter += durationQuarter;
+            if (breath) open.breathAfter = true;
             if (!ties.has('start')) openTies.delete(key);
             break;
           }
@@ -270,6 +282,7 @@ function parsePart(part: Element): RawPart {
           };
           const stem = childText(el, 'stem');
           if (stem === 'up' || stem === 'down') note.stem = stem;
+          if (breath) note.breathAfter = true;
           notes.push(note);
           if (ties.has('start')) openTies.set(key, note);
           break;

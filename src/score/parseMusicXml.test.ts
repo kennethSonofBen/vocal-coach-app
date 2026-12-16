@@ -944,3 +944,67 @@ describe('VC-018 repeat marks: more cases (test-writer)', () => {
     expect(score.measures[0].marks?.endingStart?.slice().sort()).toEqual([1, 2]);
   });
 });
+
+describe('VC-039 breath marks and caesuras', () => {
+  const mark = (name: string) => `<notations><articulations><${name}/></articulations></notations>`;
+
+  it('<breath-mark/> sets breathAfter', () => {
+    const notes = notesOf(
+      onePart(measure('1', divisions(1) + note('A', 4, 1, mark('breath-mark')) + note('B', 4, 1))),
+    );
+    expect(notes[0].breathAfter).toBe(true);
+    expect('breathAfter' in notes[1]).toBe(false);
+  });
+
+  it('<caesura/> sets breathAfter', () => {
+    const notes = notesOf(onePart(measure('1', divisions(1) + note('A', 4, 1, mark('caesura')))));
+    expect(notes[0].breathAfter).toBe(true);
+  });
+
+  it('a mark on the second half of a tie is set on the merged note', () => {
+    const notes = notesOf(
+      onePart(
+        measure(
+          '1',
+          divisions(1) +
+            note('A', 4, 2, '<tie type="start"/>') +
+            note('A', 4, 2, `<tie type="stop"/>${mark('breath-mark')}`),
+        ) + measure('2', note('B', 4, 4)),
+      ),
+    );
+    expect(notes.map((n) => [n.midi, n.durationQuarter, n.breathAfter])).toEqual([
+      [69, 4, true],
+      [71, 4, undefined],
+    ]);
+  });
+
+  it('a mark on the first half of a tie is kept on the merged note', () => {
+    const notes = notesOf(
+      onePart(
+        measure(
+          '1',
+          divisions(1) +
+            note('A', 4, 2, `<tie type="start"/>${mark('caesura')}`) +
+            note('A', 4, 2, '<tie type="stop"/>'),
+        ),
+      ),
+    );
+    expect(notes).toHaveLength(1);
+    expect(notes[0].breathAfter).toBe(true);
+  });
+
+  it('no mark: the property is absent', () => {
+    const notes = notesOf(
+      onePart(measure('1', divisions(1) + note('A', 4, 1, '<notations><fermata/></notations>'))),
+    );
+    expect('breathAfter' in notes[0]).toBe(false);
+  });
+
+  it('a mark on a rest is ignored; rests are still dropped', () => {
+    const notes = notesOf(
+      onePart(measure('1', divisions(1) + note('A', 4, 1) + rest(1, mark('breath-mark')))),
+    );
+    expect(notes).toHaveLength(1);
+    expect('breathAfter' in notes[0]).toBe(false);
+  });
+});
