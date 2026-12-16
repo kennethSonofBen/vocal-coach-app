@@ -756,7 +756,13 @@ input[type='checkbox'] {
 
 /* VC-043: the notes editor. The nav wraps; each row is two lines below 560 px (label and
    "was", then the selects) and one line from 560 px. "was" has a fixed width and is always
-   rendered, so nothing in a row moves when it appears. */
+   rendered, so nothing in a row moves when it appears. The dialog has a fixed height (capped
+   to the screen by the backdrop row), so changing the bar or part only changes what scrolls
+   in the body; the nav and the footer never move. */
+.dialog.pitch-editor {
+  height: min(640px, 100%);
+}
+
 .pitch-editor__nav {
   display: flex;
   flex-wrap: wrap;

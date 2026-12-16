@@ -83,6 +83,7 @@ export function PitchEditor({ title, bytes, onSave, onClose }: PitchEditorProps)
   const [edits, setEdits] = useState<ReadonlyMap<string, PitchEdit>>(() => new Map());
   const dialogRef = useRef<HTMLDivElement>(null);
   const partRef = useRef<HTMLSelectElement>(null);
+  const barRef = useRef<HTMLSelectElement>(null);
   const titleId = useId();
 
   useEffect(() => {
@@ -114,6 +115,17 @@ export function PitchEditor({ title, bytes, onSave, onClose }: PitchEditorProps)
       else next.delete(key);
       return next;
     });
+  };
+
+  /**
+   * Steps one bar. When that disables the clicked button (first or last bar), focus moves to
+   * the Bar select, so it doesn't drop to the page and Escape still reaches the dialog.
+   */
+  const stepBar = (delta: -1 | 1) => {
+    const next = barIndex + delta;
+    setBarIndex(next);
+    const lastBar = (part?.bars.length ?? 0) - 1;
+    if (delta < 0 ? next <= 0 : next >= lastBar) barRef.current?.focus();
   };
 
   const pickPart = (index: number) => {
@@ -230,7 +242,11 @@ export function PitchEditor({ title, bytes, onSave, onClose }: PitchEditorProps)
               </label>
               <label>
                 Bar{' '}
-                <select value={barIndex} onChange={(e) => setBarIndex(Number(e.target.value))}>
+                <select
+                  ref={barRef}
+                  value={barIndex}
+                  onChange={(e) => setBarIndex(Number(e.target.value))}
+                >
                   {part?.bars.map((b) => (
                     <option key={b.measureIndex} value={b.measureIndex}>
                       Bar {b.number}
@@ -243,7 +259,7 @@ export function PitchEditor({ title, bytes, onSave, onClose }: PitchEditorProps)
                   type="button"
                   className="btn btn--secondary"
                   disabled={barIndex <= 0}
-                  onClick={() => setBarIndex((i) => i - 1)}
+                  onClick={() => stepBar(-1)}
                 >
                   Previous bar
                 </button>
@@ -251,7 +267,7 @@ export function PitchEditor({ title, bytes, onSave, onClose }: PitchEditorProps)
                   type="button"
                   className="btn btn--secondary"
                   disabled={!part || barIndex >= part.bars.length - 1}
-                  onClick={() => setBarIndex((i) => i + 1)}
+                  onClick={() => stepBar(1)}
                 >
                   Next bar
                 </button>

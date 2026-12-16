@@ -103,6 +103,26 @@ describe('VC-043: navigation and rows', () => {
     expect(select('Bar').selectedOptions[0].textContent).toBe('Bar 1');
   });
 
+  it('moves focus to the Bar select when Next or Previous bar disables itself', () => {
+    const { onClose } = setup();
+    button('Next bar').focus();
+    fireEvent.click(button('Next bar'));
+    // Still enabled after one step, so it keeps focus.
+    expect(button('Next bar')).toHaveFocus();
+    fireEvent.click(button('Next bar'));
+    expect(button('Next bar')).toBeDisabled();
+    expect(select('Bar')).toHaveFocus();
+    button('Previous bar').focus();
+    fireEvent.click(button('Previous bar'));
+    expect(button('Previous bar')).toHaveFocus();
+    fireEvent.click(button('Previous bar'));
+    expect(button('Previous bar')).toBeDisabled();
+    expect(select('Bar')).toHaveFocus();
+    // Escape from there still reaches the dialog.
+    fireEvent.keyDown(select('Bar'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('lists two-parts rows with chord labels, the tie text, and voices of the Tenor', () => {
     setup();
     goToBar(1);

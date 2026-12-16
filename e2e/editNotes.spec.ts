@@ -206,3 +206,69 @@ for (const viewport of [
     expect((await first.boundingBox())!.height).toBe(height);
   });
 }
+
+/** The boxes of the dialog's fixed controls, which must not move when the bar or part changes. */
+const FIXED = ['Previous bar', 'Next bar', 'Save notes', 'Close without saving'];
+
+for (const viewport of [
+  { width: 320, height: 640 },
+  { width: 1280, height: 800 },
+]) {
+  test(`changing the bar or part moves no fixed control at ${viewport.width}×${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await scanTinyPage(page);
+    await button(page, 'Edit notes').click();
+    await expect(editor(page)).toBeVisible();
+    const bar = page.getByRole('combobox', { name: 'Bar', exact: true });
+    const part = page.getByRole('combobox', { name: 'Part', exact: true });
+    const boxes = async () => {
+      const out = [await bar.boundingBox(), await part.boundingBox()];
+      for (const name of FIXED) out.push(await button(page, name).boundingBox());
+      return out;
+    };
+
+    await expect(bar).toHaveValue('0');
+    const first = await boxes();
+    // Soprano bars 0 → 1 → 2 have 1, 4 and 2 rows.
+    for (const index of ['1', '2']) {
+      await bar.selectOption(index);
+      await expect(editor(page).locator('.pitch-row').first()).toBeVisible();
+      expect(await boxes()).toEqual(first);
+    }
+    // The Tenor (with a transpose line and two voices), then back to the Soprano.
+    await part.selectOption({ label: 'Tenor' });
+    await expect(editor(page).getByText(/sounds an octave lower/)).toBeVisible();
+    expect(await boxes()).toEqual(first);
+    await bar.selectOption('1');
+    await expect(editor(page).getByRole('heading', { name: 'Voice 2' })).toBeVisible();
+    expect(await boxes()).toEqual(first);
+    await part.selectOption({ label: 'Soprano' });
+    await bar.selectOption('0');
+    await expect(editor(page).locator('.pitch-row')).toHaveCount(1);
+    expect(await boxes()).toEqual(first);
+  });
+}
+
+test('focus moves to the Bar select when Next bar disables itself, so Escape still closes', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await scanTinyPage(page);
+  await button(page, 'Edit notes').click();
+  await expect(editor(page)).toBeVisible();
+  await button(page, 'Next bar').click();
+  await expect(button(page, 'Next bar')).toBeFocused();
+  await button(page, 'Next bar').click();
+  await expect(button(page, 'Next bar')).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Bar', exact: true })).toBeFocused();
+  await button(page, 'Previous bar').click();
+  await button(page, 'Previous bar').click();
+  await expect(button(page, 'Previous bar')).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Bar', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor(page)).toHaveCount(0);
+  await expect(button(page, 'Edit notes')).toBeFocused();
+});
