@@ -303,6 +303,43 @@ describe('VC-029 thresholds at their boundaries', () => {
     expect(target.steadiness!.kind).toBe(kind);
   });
 
+  it('high-sharp: A4–C5 at +35 cents, others on pitch → high-sharp, not sharp', () => {
+    const advice = adviseRun(sing(sequence(C4_TO_C5, 2), (i) => (i >= 5 ? 35 : 0)));
+    expect(advice.map((a) => a.id)).toEqual(['high-sharp']);
+    expect(advice[0].text).toMatch(/^High notes \(from A4 up\) were 35 cents sharp\. /);
+  });
+
+  it('high notes need to be 20 cents beyond the others: every note at −25 → flat only', () => {
+    expect(ids(sing(sequence(C4_TO_C5, 2), () => -25))).toEqual(['flat']);
+  });
+
+  it.each([
+    [-20, ['high-flat']],
+    [-19, ['clean']],
+  ])('A4–C5 at %i cents, others on pitch → %j', (cents, expected) => {
+    expect(ids(sing(sequence(C4_TO_C5, 2), (i) => (i >= 5 ? cents : 0)))).toEqual(expected);
+  });
+
+  it('whole notes gliding 0 → +80 cents → sharp and long-rise', () => {
+    const report = sing(sequence(ARPEGGIO, 4), (_, s) => 40 * s);
+    expect(analysed(report).every((t) => t.steadiness?.kind === 'rise')).toBe(true);
+    const advice = adviseRun(report);
+    expect(advice.map((a) => a.id)).toEqual(['sharp', 'long-rise']);
+    expect(advice[1].text).toMatch(/^4 of 4 long notes crept sharp\. /);
+  });
+
+  it('2 sagging and 2 wobbling long notes → long-sag (ties go to sag)', () => {
+    // Sag glides +42 → −38 cents (median near 0); wobble is ±90 cents of 5.5 Hz vibrato.
+    const report = sing(sequence(ARPEGGIO, 4), (i, s) =>
+      i < 2 ? 42 - 40 * s : 90 * Math.sin(2 * Math.PI * 5.5 * s),
+    );
+    const kinds = analysed(report).map((t) => t.steadiness?.kind);
+    expect(kinds).toEqual(['sag', 'sag', 'wobble', 'wobble']);
+    const advice = adviseRun(report);
+    expect(advice.map((a) => a.id)).toEqual(['long-sag']);
+    expect(advice[0].text).toMatch(/^4 of 4 long notes sagged flat\. /);
+  });
+
   it('caps advice at two tips (high-flat, flat and long-sag fire; the first two are kept)', () => {
     // Low notes glide 0 → −80 cents; A4, B4 and C5 glide −30 → −100.
     const report = sing(sequence(C4_TO_C5, 4), (i, s) => (i >= 5 ? -30 - 35 * s : -40 * s));
