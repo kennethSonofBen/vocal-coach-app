@@ -38,3 +38,19 @@ export const ACCOMPANIMENT_PEAK_GAIN = 0.25;
 
 /** Initial volume of every accompaniment track (0–1); the user's own track starts at 1. */
 export const DEFAULT_ACCOMPANIMENT_GAIN = 0.5;
+
+/** The five sung vowels of the user's voice (VC-028). */
+export type Vowel = 'ah' | 'eh' | 'ee' | 'oh' | 'oo';
+
+/** Formant frequencies (Hz) of each vowel, alto values; "ah" equals `FORMANTS`. Q and gain per
+ * formant stay as in `FORMANTS` for every vowel. */
+export const VOWEL_FORMANT_HZ: Record<Vowel, readonly [number, number, number]> = {
+  ah: [800, 1150, 2900],
+  eh: [400, 1600, 2700],
+  ee: [350, 1700, 2700],
+  oh: [450, 800, 2830],
+  oo: [325, 700, 2530],
+};
+
+/** Time the formants glide from one vowel to the next. */
+export const VOWEL_GLIDE_SEC = 0.03;

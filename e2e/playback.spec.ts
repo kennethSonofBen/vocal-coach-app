@@ -63,3 +63,44 @@ test('progressive accompaniment fixes the Mix at stage 1 until turned off', asyn
   await page.getByRole('checkbox', { name: 'Progressive accompaniment' }).uncheck();
   await expect(soprano).toBeEnabled();
 });
+
+test('VC-028: "Sing vowels" in the Mix is on, and toggling it mid-run keeps playing in place', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/'); // a fresh page instead of the two-parts score of beforeEach
+  await page.getByLabel('Open score').setInputFiles('e2e/fixtures/satb-two-staves.musicxml');
+  const soprano = page.getByRole('radio', { name: /^Soprano/ });
+  await expect(soprano).toBeVisible({ timeout: 5000 });
+  await soprano.check();
+  await expect(page.locator('.lyrics')).toContainText('Glo ry be to God on high');
+  await page.getByLabel('Tempo').fill('50'); // 2 bars at 120 BPM: about 4 s
+
+  const sing = page.getByRole('group', { name: 'Mix' }).getByRole('checkbox', {
+    name: 'Sing vowels',
+  });
+  await expect(sing).toBeVisible();
+  await expect(sing).toBeChecked();
+
+  // Page coordinates (viewport box plus scroll), so scrolling the switch into view is no change.
+  // A string expression because the e2e tsconfig has no DOM types.
+  const boxes = () =>
+    page.evaluate(`['.transport', '.mix-grid'].map((s) => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
+    })`);
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('Bar 1', { exact: true })).toBeVisible();
+  const before = await boxes();
+  await sing.uncheck();
+  await expect(sing).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await sing.check();
+  await expect(sing).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  expect(await boxes()).toEqual(before);
+  await expect(page.getByText('Bar 2', { exact: true })).toBeVisible({ timeout: 5000 });
+  expect(await boxes()).toEqual(before);
+  expect(errors).toEqual([]);
+});

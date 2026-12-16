@@ -159,6 +159,8 @@ export function PlaybackControls({
   const [fromBar, setFromBar] = useState('');
   const [toBar, setToBar] = useState('');
   const [loop, setLoop] = useState(false);
+  // VC-028: a preference, kept across selection changes and not persisted.
+  const [singVowels, setSingVowelsOn] = useState(true);
   // Loop pass shown as "Loop n" (1 on the first pass).
   const [pass, setPass] = useState(0);
   // Between two loop passes: the status stays `playing` (or `paused`), but nothing sounds.
@@ -346,6 +348,7 @@ export function PlaybackControls({
         ? createPlayer(ctx, score, partId)
         : createPlayer(ctx, score, partId, voice);
     player.setRate(rate);
+    if (!singVowels) player.setSingVowels(false);
     player.onEnded = () => {
       if (playerRef.current !== player) return;
       setBar(undefined);
@@ -465,6 +468,11 @@ export function PlaybackControls({
   const handleTempo = (percent: number) => {
     setTempoPercent(percent);
     playerRef.current?.setRate(percent / 100);
+  };
+
+  const handleSingVowels = (on: boolean) => {
+    setSingVowelsOn(on);
+    playerRef.current?.setSingVowels(on);
   };
 
   const handleVolume = (id: string, percent: number) => {
@@ -594,6 +602,15 @@ export function PlaybackControls({
             </div>
           );
         })}
+        <label className="switch mix-grid__option">
+          <input
+            type="checkbox"
+            className="switch__input"
+            checked={singVowels}
+            onChange={(e) => handleSingVowels(e.target.checked)}
+          />{' '}
+          Sing vowels
+        </label>
         <p className="mix-grid__hint">Use headphones so the microphone hears only you.</p>
       </fieldset>
     </section>
