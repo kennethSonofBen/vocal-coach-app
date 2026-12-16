@@ -6,6 +6,7 @@ import {
   defaultVoice,
   displayValue,
   readLyricChains,
+  shiftValues,
   slotLyric,
   type LyricEdit,
   type LyricPart,
@@ -64,7 +65,13 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
   const [verse, setVerse] = useState(() => defaultVerse(defaultVoice(parts[partIndex])));
   /** Typed values, keyed by part, voice, verse and slot; kept across the selects. */
   const [edits, setEdits] = useState<Map<string, LyricEdit>>(() => new Map());
+  /** VC-042: index of the slot whose field last had focus; the move starts there. */
+  const [selected, setSelected] = useState<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const earlierRef = useRef<HTMLButtonElement>(null);
+  const laterRef = useRef<HTMLButtonElement>(null);
+  /** The current voice's field inputs, by slot index. */
+  const inputRefs = useRef(new Map<number, HTMLInputElement>());
   const titleId = useId();
 
   const part = parts[partIndex] as LyricPart | undefined;
@@ -96,6 +103,37 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
     setEdits((old) => new Map(old).set(editKey(edit.partId, edit.voice, verse, slot.index), edit));
   };
 
+  const chainValues = () => voice?.slots.map(valueOf) ?? [];
+  const selectedSlot = selected === undefined ? undefined : voice?.slots[selected];
+  const canMove = (direction: -1 | 1) =>
+    selectedSlot !== undefined &&
+    shiftValues(chainValues(), selectedSlot.index, direction) !== undefined;
+
+  /** Shifts the current verse's syllables from the selected note one note earlier or later. */
+  const move = (direction: -1 | 1) => {
+    if (!part || !voice || selectedSlot === undefined) return;
+    const from = selectedSlot.index;
+    const shifted = shiftValues(chainValues(), from, direction);
+    if (!shifted) return;
+    const next = new Map(edits);
+    for (let i = Math.min(from, from + direction); i < shifted.length; i++) {
+      next.set(editKey(part.id, voice.voice, verse, i), {
+        partId: part.id,
+        voice: voice.voice,
+        verse,
+        slot: i,
+        value: shifted[i],
+      });
+    }
+    const target = from + direction;
+    setEdits(next);
+    setSelected(target);
+    // Focus stays on the clicked button while it stays enabled, else goes to the selected field.
+    const button = direction === 1 ? laterRef.current : earlierRef.current;
+    if (shiftValues(shifted, target, direction)) button?.focus();
+    else inputRefs.current.get(target)?.focus();
+  };
+
   /** True when some field differs from the lyric it showed when the dialog opened. */
   const changed = () =>
     [...edits.values()].some((edit) => {
@@ -108,12 +146,14 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
   const pickPart = (index: number) => {
     const picked = defaultVoice(parts[index]);
     setPartIndex(index);
+    setSelected(undefined);
     setVoiceId(picked?.voice);
     setVerse(defaultVerse(picked));
   };
 
   const pickVoice = (id: string) => {
     setVoiceId(id);
+    setSelected(undefined);
     setVerse(defaultVerse(part?.voices.find((v) => v.voice === id)));
   };
 
@@ -179,17 +219,55 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
                 </select>
               </label>
             </div>
+            <div className="lyric-editor__move">
+              <p className="lyric-editor__from">
+                {selectedSlot
+                  ? `From Bar ${selectedSlot.bar}, note ${selectedSlot.position}, ${selectedSlot.pitch}`
+                  : 'Select a note to move from.'}
+              </p>
+              <div className="lyric-editor__move-buttons">
+                <button
+                  ref={earlierRef}
+                  type="button"
+                  className="btn btn--secondary"
+                  disabled={!canMove(-1)}
+                  onClick={() => move(-1)}
+                >
+                  Move earlier
+                </button>
+                <button
+                  ref={laterRef}
+                  type="button"
+                  className="btn btn--secondary"
+                  disabled={!canMove(1)}
+                  onClick={() => move(1)}
+                >
+                  Move later
+                </button>
+              </div>
+            </div>
             <div className="dialog__body">
               {voice ? (
                 byBar(voice.slots).map((slots) => (
                   <fieldset key={slots[0].measureIndex} className="lyric-bar">
                     <legend>Bar {slots[0].bar}</legend>
                     {slots.map((slot) => (
-                      <label key={slot.index} className="lyric-field">
+                      <label
+                        key={slot.index}
+                        className={
+                          slot.index === selected
+                            ? 'lyric-field lyric-field--selected'
+                            : 'lyric-field'
+                        }
+                      >
                         <span className="lyric-field__pitch" aria-hidden="true">
                           {slot.pitch}
                         </span>
                         <input
+                          ref={(el) => {
+                            if (el) inputRefs.current.set(slot.index, el);
+                            else inputRefs.current.delete(slot.index);
+                          }}
                           type="text"
                           className="lyric-field__input"
                           aria-label={`Bar ${slot.bar}, note ${slot.position}, ${slot.pitch}`}
@@ -197,6 +275,7 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
                           spellCheck={false}
                           value={valueOf(slot)}
                           onChange={(e) => setValue(slot, e.target.value)}
+                          onFocus={() => setSelected(slot.index)}
                         />
                       </label>
                     ))}

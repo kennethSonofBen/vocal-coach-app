@@ -651,6 +651,33 @@ input[type='checkbox'] {
   min-width: 0;
 }
 
+/* VC-042: the move bar. The line is always one line high; the buttons sit on their own line. */
+.lyric-editor__move {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lyric-editor__from {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lyric-editor__move-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* An outline, so the selected field keeps its size. */
+.lyric-field--selected .lyric-field__input {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .hero {
   display: grid;
   gap: 8px;

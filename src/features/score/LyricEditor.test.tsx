@@ -1,10 +1,11 @@
 // VC-041: the lyric editor dialog on two-parts.musicxml (P1 "Soprano" voice 1 has lyrics; P2
 // "Tenor" has voices 1 and 2 and none).
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 import fixture from '../../score/fixtures/two-parts.musicxml?raw';
 import { isZip } from '../../score/loadScoreFile.ts';
+import { readMusicXmlFile, writeMusicXmlFile } from '../../score/musicXmlFile.ts';
 import { parseMusicXml } from '../../score/parseMusicXml.ts';
 import { LyricEditor } from './LyricEditor.tsx';
 
@@ -205,5 +206,170 @@ describe('LyricEditor: saving and closing', () => {
     pick('Part', 'Tenor');
     escape();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+// VC-042: the move bar.
+const fromLine = () => dialog().querySelector('.lyric-editor__from')?.textContent;
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const isSelected = (name: string) =>
+  field(name).closest('.lyric-field')!.classList.contains('lyric-field--selected');
+const selectedFields = () =>
+  Array.from(dialog().querySelectorAll('.lyric-field--selected input')).map((i) =>
+    i.getAttribute('aria-label'),
+  );
+/** Focuses a lyric field (selecting it). */
+const select = (name: string) => act(() => field(name).focus());
+/** Focuses and clicks a button, as a pointer click does in Chromium. */
+const click = (name: string) => {
+  act(() => button(name).focus());
+  fireEvent.click(button(name));
+};
+
+describe('LyricEditor: moving syllables', () => {
+  it('on opening: the first field is selected, Move earlier disabled, Move later enabled', () => {
+    setup();
+    expect(fromLine()).toBe('From Bar 0, note 1, G4');
+    expect(selectedFields()).toEqual(['Bar 0, note 1, G4']);
+    expect(button('Move earlier')).toBeDisabled();
+    expect(button('Move later')).toBeEnabled();
+    expect(button('Move earlier')).toHaveClass('btn', 'btn--secondary');
+    // The bar adds no group and no textbox.
+    expect(within(dialog()).getAllByRole('group')).toHaveLength(3);
+    expect(fields()).toEqual(SOPRANO_FIELDS);
+  });
+
+  it('focusing a field selects it', () => {
+    setup();
+    select('Bar 2, note 1, F♯4');
+    expect(fromLine()).toBe('From Bar 2, note 1, F♯4');
+    expect(selectedFields()).toEqual(['Bar 2, note 1, F♯4']);
+    expect(button('Move earlier')).toBeDisabled();
+    expect(button('Move later')).toBeDisabled();
+  });
+
+  it('Move later shifts the fields and the selection follows; focus moves to the field when disabled', () => {
+    setup();
+    select('Bar 1, note 1, C5');
+    click('Move later');
+    expect(fields()).toEqual([
+      ['Bar 0, note 1, G4', 'Hal-'],
+      ['Bar 1, note 1, C5', ''],
+      ['Bar 1, note 2, E5', 'le-'],
+      ['Bar 1, note 3, G5', 'lu'],
+      ['Bar 2, note 1, F♯4', 'ja'],
+    ]);
+    expect(fromLine()).toBe('From Bar 1, note 2, E5');
+    expect(isSelected('Bar 1, note 2, E5')).toBe(true);
+    expect(button('Move later')).toBeDisabled();
+    expect(button('Move earlier')).toBeEnabled();
+    expect(document.activeElement).toBe(field('Bar 1, note 2, E5'));
+  });
+
+  it('focus stays on the clicked button while it stays enabled', () => {
+    setup();
+    click('Move later');
+    expect(fields().map(([, v]) => v)).toEqual(['', 'Hal-', 'le-', 'lu', 'ja']);
+    expect(fromLine()).toBe('From Bar 1, note 1, C5');
+    click('Move earlier');
+    expect(fields()).toEqual(SOPRANO_FIELDS);
+    expect(fromLine()).toBe('From Bar 0, note 1, G4');
+    // Earlier from G4 is not possible: focus goes to the selected field.
+    expect(button('Move earlier')).toBeDisabled();
+    expect(document.activeElement).toBe(field('Bar 0, note 1, G4'));
+  });
+
+  it('keeps focus on either button while it stays enabled', () => {
+    setup();
+    type('Bar 1, note 3, G5', '');
+    select('Bar 1, note 1, C5');
+    click('Move later');
+    expect(fields().map(([, v]) => v)).toEqual(['Hal-', '', 'le-', 'lu', '']);
+    expect(document.activeElement).toBe(button('Move later'));
+    click('Move later');
+    expect(fields().map(([, v]) => v)).toEqual(['Hal-', '', '', 'le-', 'lu']);
+    expect(fromLine()).toBe('From Bar 1, note 3, G5');
+    expect(document.activeElement).toBe(field('Bar 1, note 3, G5'));
+    click('Move earlier');
+    expect(fields().map(([, v]) => v)).toEqual(['Hal-', '', 'le-', 'lu', '']);
+    expect(fromLine()).toBe('From Bar 1, note 2, E5');
+    expect(document.activeElement).toBe(button('Move earlier'));
+    click('Move earlier');
+    expect(fields().map(([, v]) => v)).toEqual(['Hal-', 'le-', 'lu', '', '']);
+    expect(document.activeElement).toBe(field('Bar 1, note 1, C5'));
+  });
+
+  it('a Verse change keeps the selection; a Part change clears it', () => {
+    const xml = fixture.replace(
+      '<lyric number="1">',
+      '<lyric number="2"><syllabic>single</syllabic><text>Two</text></lyric><lyric number="1">',
+    );
+    setup(strToU8(xml));
+    select('Bar 1, note 1, C5');
+    pick('Verse', '2');
+    expect(fromLine()).toBe('From Bar 1, note 1, C5');
+    expect(isSelected('Bar 1, note 1, C5')).toBe(true);
+    pick('Part', 'Tenor');
+    expect(fromLine()).toBe('Select a note to move from.');
+    expect(selectedFields()).toEqual([]);
+    expect(button('Move earlier')).toBeDisabled();
+    expect(button('Move later')).toBeDisabled();
+  });
+
+  it('a Voice change clears the selection', () => {
+    setup();
+    pick('Part', 'Tenor');
+    select('Bar 1, note 1, C5');
+    expect(fromLine()).toBe('From Bar 1, note 1, C5');
+    pick('Voice', '2');
+    expect(fromLine()).toBe('Select a note to move from.');
+  });
+
+  it('Save after a move hands over the first worked example', () => {
+    const { onSave } = setup();
+    select('Bar 1, note 1, C5');
+    click('Move later');
+    fireEvent.click(screen.getByRole('button', { name: 'Save lyrics' }));
+    expect(lyricsOf(onSave.mock.calls[0][0])).toEqual([
+      '1:Hal:begin',
+      '',
+      '1:le:middle',
+      '1:lu:end',
+      '1:ja:single',
+    ]);
+  });
+
+  it('moves are kept across Part switches', () => {
+    const { onSave } = setup();
+    select('Bar 1, note 1, C5');
+    click('Move later');
+    pick('Part', 'Tenor');
+    pick('Part', 'Soprano');
+    expect(fields().map(([, v]) => v)).toEqual(['Hal-', '', 'le-', 'lu', 'ja']);
+    fireEvent.click(screen.getByRole('button', { name: 'Save lyrics' }));
+    expect(lyricsOf(onSave.mock.calls[0][0])[4]).toBe('1:ja:single');
+  });
+
+  it('move and move back: Escape closes and Save writes nothing', () => {
+    const { onSave, onClose } = setup();
+    select('Bar 1, note 1, C5');
+    click('Move later');
+    escape();
+    expect(onClose).not.toHaveBeenCalled();
+    click('Move earlier');
+    expect(fields()).toEqual(SOPRANO_FIELDS);
+    fireEvent.click(screen.getByRole('button', { name: 'Save lyrics' }));
+    const source = readMusicXmlFile(strToU8(fixture));
+    expect(strFromU8(onSave.mock.calls[0][0])).toBe(
+      strFromU8(writeMusicXmlFile(source, source.doc)),
+    );
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no move bar when the score cannot be read', () => {
+    setup(strToU8('<not xml'));
+    expect(screen.queryByRole('button', { name: 'Move later' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move earlier' })).not.toBeInTheDocument();
   });
 });

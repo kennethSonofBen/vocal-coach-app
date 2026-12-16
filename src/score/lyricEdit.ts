@@ -322,3 +322,27 @@ export function applyLyricEdits(doc: Document, edits: LyricEdit[]): void {
   }
   for (const { slots, verse, values } of chains.values()) applyChain(slots, verse, values);
 }
+
+/** VC-042: true when a field holds no syllable (blank, spaces, `-` alone). */
+export const isEmptyValue = (value: string) => parseValue(value) === undefined;
+
+/**
+ * VC-042: moves the values from slot `from` on one slot later (`1`) or earlier (`-1`), verbatim,
+ * gaps included. Undefined when not possible: a syllable would be overwritten or dropped, there
+ * is nothing to move, or there is no slot to move onto.
+ */
+export function shiftValues(
+  values: string[],
+  from: number,
+  direction: -1 | 1,
+): string[] | undefined {
+  const n = values.length;
+  if (!Number.isInteger(from) || from < 0 || from >= n) return undefined;
+  if (values.slice(from).every(isEmptyValue)) return undefined;
+  if (direction === 1) {
+    if (!isEmptyValue(values[n - 1])) return undefined;
+    return [...values.slice(0, from), '', ...values.slice(from, n - 1)];
+  }
+  if (from === 0 || !isEmptyValue(values[from - 1])) return undefined;
+  return [...values.slice(0, from - 1), ...values.slice(from), ''];
+}

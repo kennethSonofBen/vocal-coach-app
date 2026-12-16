@@ -104,3 +104,53 @@ for (const viewport of [
     expect(await page.evaluate(BOXES)).toEqual(before);
   });
 }
+
+// VC-042: moving a verse's syllables one note later, saved through Recent scans.
+const FIVE = [
+  ['Bar 0, note 1, G4', 'Hal-'],
+  ['Bar 1, note 1, C5', ''],
+  ['Bar 1, note 2, E5', 'le-'],
+  ['Bar 1, note 3, G5', 'lu'],
+  ['Bar 2, note 1, F♯4', 'ja'],
+];
+
+test('Move later shifts the syllables from C5, keeps the move bar in place, and saves', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/');
+  await scanTinyPage(page);
+  await page.getByRole('button', { name: 'Edit lyrics' }).click();
+  await expect(editor(page)).toBeVisible();
+
+  const move = editor(page).locator('.lyric-editor__move');
+  const later = page.getByRole('button', { name: 'Move later' });
+  const earlier = page.getByRole('button', { name: 'Move earlier' });
+  await page.getByRole('textbox', { name: 'Bar 1, note 1, C5' }).focus();
+  await expect(move).toContainText('From Bar 1, note 1, C5');
+  const before = await move.boundingBox();
+  const dialogBox = (await editor(page).boundingBox())!;
+  for (const b of [later, earlier]) {
+    const box = (await b.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(dialogBox.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
+  }
+
+  await later.click();
+  for (const [name, value] of FIVE) {
+    await expect(page.getByRole('textbox', { name })).toHaveValue(value);
+  }
+  await expect(
+    page.locator('.lyric-field', { has: page.getByRole('textbox', { name: 'Bar 1, note 2, E5' }) }),
+  ).toHaveClass(/lyric-field--selected/);
+  await expect(move).toContainText('From Bar 1, note 2, E5');
+  await expect(later).toBeDisabled();
+  await expect(earlier).toBeEnabled();
+  await expect(page.getByRole('textbox', { name: 'Bar 1, note 2, E5' })).toBeFocused();
+  expect(await move.boundingBox()).toEqual(before);
+
+  await page.getByRole('button', { name: 'Save lyrics' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit lyrics' }).click();
+  await expect(page.getByRole('textbox', { name: 'Bar 2, note 1, F♯4' })).toHaveValue('ja');
+});

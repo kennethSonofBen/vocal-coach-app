@@ -10,13 +10,15 @@ import {
   defaultVoice,
   deriveSyllabic,
   displayValue,
+  isEmptyValue,
   parseValue,
   readLyricChains,
+  shiftValues,
   slotLyric,
   type LyricEdit,
   type LyricPart,
 } from './lyricEdit.ts';
-import { serializeMusicXml } from './musicXmlFile.ts';
+import { readMusicXmlFile, serializeMusicXml } from './musicXmlFile.ts';
 
 const parse = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
 const fixtureDoc = () => parse(fixture);
@@ -515,5 +517,165 @@ describe('applyLyricEdits: writing a lyric', () => {
     expect(values(doc)).toEqual(['Hal-', 'le-', 'lu', 'ja', 'end']);
     expect(values(doc, '1', 1, '2')).toEqual(['x']);
     expect(values(doc, '2', 1, '1')).toEqual(['y-', 'z', '', '']);
+  });
+});
+
+// VC-042: moving a verse's syllables one note earlier or later.
+describe('isEmptyValue', () => {
+  it.each([
+    ['', true],
+    ['   ', true],
+    ['-', true],
+    [' -- ', true],
+    ['a', false],
+    ['a-', false],
+    ['-a', false],
+  ])('%j → %s', (value, empty) => {
+    expect(isEmptyValue(value)).toBe(empty);
+  });
+});
+
+describe('shiftValues', () => {
+  const TWO_PARTS = ['Hal-', 'le-', 'lu', 'ja', ''];
+  it.each<[string, string[], number, -1 | 1, string[] | undefined]>([
+    ['two-parts later from 1 (C5)', TWO_PARTS, 1, 1, ['Hal-', '', 'le-', 'lu', 'ja']],
+    ['two-parts later from 0 (G4)', TWO_PARTS, 0, 1, ['', 'Hal-', 'le-', 'lu', 'ja']],
+    ['two-parts later from 3 (G5)', TWO_PARTS, 3, 1, ['Hal-', 'le-', 'lu', '', 'ja']],
+    ['two-parts earlier from 1: previous slot filled', TWO_PARTS, 1, -1, undefined],
+    ['two-parts earlier from 0: first slot', TWO_PARTS, 0, -1, undefined],
+    ['two-parts earlier from 4: previous slot filled', TWO_PARTS, 4, -1, undefined],
+    ['two-parts later from 4: nothing to move', TWO_PARTS, 4, 1, undefined],
+    ['later: last slot filled', ['a', 'b', 'c'], 0, 1, undefined],
+    ['later: nothing to move from k on', ['a', '', ''], 1, 1, undefined],
+    ['earlier: nothing to move from k on', ['', 'a', '', ''], 2, -1, undefined],
+    ['earlier from 2', ['a', '', 'b-', 'c'], 2, -1, ['a', 'b-', 'c', '']],
+    ['later keeps gaps (melisma)', ['a-', '', 'b', ''], 0, 1, ['', 'a-', '', 'b']],
+    ['earlier keeps gaps', ['', 'a-', '', 'b'], 1, -1, ['a-', '', 'b', '']],
+    ['values move verbatim', [' x -', ' -y', ''], 0, 1, ['', ' x -', ' -y']],
+    ['- alone counts as empty (last slot)', ['a', 'b', '-'], 0, 1, ['', 'a', 'b']],
+    ['- alone counts as empty (previous slot)', ['-', 'a'], 1, -1, ['a', '']],
+    ['- alone is nothing to move', ['a', '-', ' '], 1, 1, undefined],
+    ['out of range', ['a', ''], 2, 1, undefined],
+    ['empty chain', [], 0, 1, undefined],
+  ])('%s', (_name, values, from, direction, expected) => {
+    expect(shiftValues(values, from, direction)).toEqual(expected);
+  });
+
+  it('later from 1 then earlier from 2 gives the original values back', () => {
+    const later = shiftValues(TWO_PARTS, 1, 1)!;
+    expect(shiftValues(later, 2, -1)).toEqual(TWO_PARTS);
+  });
+
+  it('does not change its input', () => {
+    const values = [...TWO_PARTS];
+    shiftValues(values, 1, 1);
+    expect(values).toEqual(TWO_PARTS);
+  });
+});
+
+describe('shiftValues saved with applyLyricEdits on two-parts.musicxml', () => {
+  /** Applies a shift of P1 voice 1 verse 1 as edits for every slot, as the dialog does. */
+  const saveShift = (from: number, direction: -1 | 1) => {
+    const doc = fixtureDoc();
+    const shifted = shiftValues(values(doc), from, direction)!;
+    applyLyricEdits(
+      doc,
+      shifted.map((value, slot) => edit(slot, value)),
+    );
+    return doc;
+  };
+  /** Verse-1 lyric of each P1 slot as `text:syllabic`, '' without one. */
+  const savedLyrics = (doc: Document) =>
+    readLyricChains(doc)[0].voices[0].slots.map((s) => {
+      const lyric = slotLyric(s, '1');
+      if (!lyric) return '';
+      const get = (name: string) =>
+        Array.from(lyric.children).find((c) => c.localName === name)?.textContent;
+      return `${get('text')}:${get('syllabic')}`;
+    });
+
+  it('later from 1 (C5)', () => {
+    const doc = saveShift(1, 1);
+    expect(savedLyrics(doc)).toEqual(['Hal:begin', '', 'le:middle', 'lu:end', 'ja:single']);
+    // F♯4 gets a new, bare <lyric number="1">.
+    const fsharp = readLyricChains(doc)[0].voices[0].slots[4].notes[0];
+    expect(fsharp.querySelector('lyric')!.getAttribute('number')).toBe('1');
+    expect(fsharp.querySelectorAll('lyric')).toHaveLength(1);
+  });
+
+  it('later from 0 (G4)', () => {
+    expect(savedLyrics(saveShift(0, 1))).toEqual([
+      '',
+      'Hal:begin',
+      'le:middle',
+      'lu:end',
+      'ja:single',
+    ]);
+  });
+
+  it('later from 3 (G5) leaves G4, C5 and E5 untouched', () => {
+    const before = lyricMarkup(fixtureDoc());
+    const doc = saveShift(3, 1);
+    expect(savedLyrics(doc)).toEqual(['Hal:begin', 'le:middle', 'lu:end', '', 'ja:single']);
+    const after = lyricMarkup(doc);
+    // P1 notes in document order: G4, grace D5, C5, E5, G5, tie-stop G5, F♯4 (first three slots).
+    const p1Notes = Array.from(doc.querySelectorAll('part[id="P1"] note'));
+    const slotNotes = readLyricChains(doc)[0].voices[0].slots.map((s) =>
+      p1Notes.indexOf(s.notes[0]),
+    );
+    for (const i of slotNotes.slice(0, 3)) expect(after[i]).toBe(before[i]);
+  });
+
+  it('leaves part P2 untouched', () => {
+    expect(lyricMarkup(saveShift(1, 1), 'P2')).toEqual(lyricMarkup(fixtureDoc(), 'P2'));
+  });
+});
+
+describe('shiftValues on hark-herald-scan.mxl (P1, voice 1)', () => {
+  // The app's tsconfig has no Node types; Vitest runs in Node from the project root.
+  const NODE_FS = 'node:fs';
+  const harkVoice = async () => {
+    const fs = (await import(/* @vite-ignore */ NODE_FS)) as {
+      readFileSync: (path: string) => Uint8Array;
+    };
+    const bytes = new Uint8Array(fs.readFileSync('e2e/fixtures/hark-herald-scan.mxl'));
+    const doc = readMusicXmlFile(bytes).doc;
+    const voice = readLyricChains(doc)[0].voices.find((v) => v.voice === '1')!;
+    const name = (i: number) => {
+      const s = voice.slots[i];
+      return `Bar ${s.bar}, note ${s.position}, ${s.pitch}`;
+    };
+    const verse = (v: string) => voice.slots.map((s) => displayValue(slotLyric(s, v)));
+    return { voice, name, verse };
+  };
+
+  it('has 75 slots', async () => {
+    const { voice, name } = await harkVoice();
+    expect(voice.slots).toHaveLength(75);
+    expect(name(1)).toBe('Bar 1, note 2, C4');
+    expect(name(61)).toBe('Bar 17, note 1, D5');
+    expect(name(74)).toBe('Bar 20, note 3, C4');
+  });
+
+  it('verse 1: later is not possible from any slot; earlier from 1 is', async () => {
+    const { verse } = await harkVoice();
+    const values = verse('1');
+    expect(values[74]).toBe('King!”');
+    for (let k = 0; k < values.length; k++) expect(shiftValues(values, k, 1)).toBeUndefined();
+    const earlier = shiftValues(values, 1, -1)!;
+    expect(earlier.slice(0, 4)).toEqual(['The', 'her-', 'ald', 'an-']);
+    expect(earlier).toEqual([...values.slice(1), '']);
+  });
+
+  it('verse 2: later from 1 empties slot 1 and fills slot 61', async () => {
+    const { verse } = await harkVoice();
+    const values = verse('2');
+    expect(values.slice(61).every(isEmptyValue)).toBe(true);
+    const later = shiftValues(values, 1, 1)!;
+    expect(later[0]).toBe(values[0]);
+    expect(later[1]).toBe('');
+    expect(later.slice(2, 4)).toEqual(['by', 'high-']);
+    expect(later[61]).toBe('el.');
+    expect(later).toEqual([values[0], '', ...values.slice(1, 74)]);
   });
 });
