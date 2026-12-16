@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createAudioContextHolder } from './audio/audioContext.ts';
 import { mixTracks } from './audio/mixPlayer.ts';
 import type { RunResult } from './audio/scoring.ts';
 import { buildTempoMap } from './audio/tempoMap.ts';
+import { HitSoFar } from './features/fullscreen/HitSoFar.tsx';
+import { useFullScreen } from './features/fullscreen/useFullScreen.ts';
 import { LatencyCalibration } from './features/calibration/LatencyCalibration.tsx';
 import { PitchLane } from './features/lane/PitchLane.tsx';
 import { Lyrics } from './features/lyrics/Lyrics.tsx';
@@ -128,6 +130,16 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
     if (time !== undefined) scoring.addReading(reading, time);
   };
 
+  // Full screen (VC-038): the `.practice` element itself, laid out by CSS, so nothing remounts.
+  const practiceRef = useRef<HTMLDivElement>(null);
+  const fullScreen = useFullScreen(practiceRef, {
+    onExit: () =>
+      practiceRef.current
+        ?.querySelector<HTMLButtonElement>('.transport__fullscreen')
+        ?.focus({ preventScroll: true }),
+  });
+  const isFullScreen = fullScreen.mode !== 'off';
+
   const micOn = mic.status === 'on' && !!mic.stream;
   const selectedPart = selection?.score.parts.find((p) => p.id === selection.partId);
   const laneNotes = useMemo(() => (selection ? selectedNotes(selection) : []), [selection]);
@@ -137,6 +149,9 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
     [laneNotes, selection],
   );
   const lines = useMemo(() => lyricLines(syllables), [syllables]);
+  const partChip =
+    selectedPart &&
+    `${selectedPart.name}${selection?.voice !== undefined ? `, voice ${selection.voice}` : ''}`;
   const lane = selection && selectedPart && (
     <PitchLane
       controller={scoring}
@@ -170,10 +185,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
         {selection && selectedPart && (
           <div className="app-header__selection">
             <span className="app-header__title">{selection.score.title}</span>
-            <span className="chip">
-              {selectedPart.name}
-              {selection.voice !== undefined && `, voice ${selection.voice}`}
-            </span>
+            <span className="chip">{partChip}</span>
           </div>
         )}
         <MicrophonePanel mic={mic} />
@@ -185,10 +197,19 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
           omrUrl={import.meta.env.VITE_OMR_URL}
         />
         {(micOn || selection) && (
-          <div className="practice">
+          <div
+            className="practice"
+            ref={practiceRef}
+            data-fullscreen={isFullScreen ? fullScreen.mode : undefined}
+          >
             <div className="practice__main">
               {micOn && mic.stream ? (
-                <PitchPanel stream={mic.stream} audio={audio} onReading={handleReading}>
+                <PitchPanel
+                  stream={mic.stream}
+                  audio={audio}
+                  onReading={handleReading}
+                  fullScreen={isFullScreen}
+                >
                   {lane}
                 </PitchPanel>
               ) : (
@@ -254,6 +275,17 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                 }}
                 mixOverride={mixOverride}
                 rangeRequest={loopRequest}
+                onEnterFullScreen={fullScreen.enter}
+                fullScreen={
+                  isFullScreen
+                    ? {
+                        title: selection.score.title ?? '',
+                        partLabel: partChip ?? '',
+                        status: <HitSoFar controller={scoring} />,
+                        onExit: fullScreen.exit,
+                      }
+                    : undefined
+                }
               />
             )}
           </div>

@@ -6,7 +6,7 @@ import { stubAnimationFrames } from '../../test/animationFrames.ts';
 import { FakeAudioContext } from '../../test/fakeAudioContext.ts';
 import { FakeMediaStream } from '../../test/fakeMediaStream.ts';
 import { sine } from '../../test/signals.ts';
-import { formatPitch } from './formatPitch.ts';
+import { centsZoneText, formatPitch } from './formatPitch.ts';
 import { PitchPanel } from './PitchPanel.tsx';
 import type { PitchReading } from './usePitch.ts';
 
@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const renderPanel = (onReading?: (r: PitchReading | null) => void) => {
+const renderPanel = (onReading?: (r: PitchReading | null) => void, fullScreen?: boolean) => {
   const ctx = new FakeAudioContext();
   const audio = createAudioContextHolder(() => ctx);
   const onRender = vi.fn();
@@ -26,6 +26,7 @@ const renderPanel = (onReading?: (r: PitchReading | null) => void) => {
         stream={new FakeMediaStream().asMediaStream()}
         audio={audio}
         onReading={onReading}
+        fullScreen={fullScreen}
       />
     </Profiler>,
   );
@@ -157,5 +158,37 @@ describe('VC-022: children', () => {
     expect(section.lastElementChild).toBe(child);
     const meter = section.querySelector('.tuning-meter')!;
     expect(meter.compareDocumentPosition(child) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('VC-038: the full-screen cents and zone line', () => {
+  it('centsZoneText: on pitch within ±10 cents, else flat or sharp', () => {
+    expect(centsZoneText(6, 'in-tune')).toBe('+6 cents · on pitch');
+    expect(centsZoneText(0, 'in-tune')).toBe('0 cents · on pitch');
+    expect(centsZoneText(-20, 'flat')).toBe('-20 cents · flat');
+    expect(centsZoneText(23, 'sharp')).toBe('+23 cents · sharp');
+  });
+
+  it('with fullScreen, 446 Hz shows "+23 cents · sharp", aria-hidden, zone sharp', () => {
+    const { section, feed } = renderPanel(undefined, true);
+    feed(sine(446, 48000));
+    const line = within(section).getByText('+23 cents · sharp');
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    expect(line).toHaveAttribute('data-zone', 'sharp');
+    // The screen-reader text stays as before.
+    expect(within(section).getByText('A4 +23 cents')).toBeInTheDocument();
+  });
+
+  it('with fullScreen, 440 Hz shows "0 cents · on pitch"', () => {
+    const { section, feed } = renderPanel(undefined, true);
+    feed(sine(440, 48000));
+    expect(within(section).getByText('0 cents · on pitch')).toHaveAttribute('data-zone', 'in-tune');
+  });
+
+  it('without fullScreen the line is not rendered', () => {
+    const { section, feed } = renderPanel();
+    feed(sine(446, 48000));
+    expect(section.querySelector('.pitch-card__zone')).toBeNull();
+    expect(within(section).queryByText('+23 cents · sharp')).toBeNull();
   });
 });

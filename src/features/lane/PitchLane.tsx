@@ -117,6 +117,9 @@ export function PitchLane({
         <svg
           viewBox={`0 0 ${LANE_WIDTH} ${LANE_HEIGHT}`}
           width="100%"
+          height="100%"
+          // Stretched to the lane's fixed height (VC-038); strokes don't scale (CSS).
+          preserveAspectRatio="none"
           role="img"
           aria-label={`Pitch lane: the ${partLabel} line as bars, your sung pitch as a line over it`}
         >
@@ -167,14 +170,6 @@ export function PitchLane({
             y1={0}
             y2={PLOT_LIMIT}
           />
-          {showDot && newest?.midi != null && (
-            <circle
-              className="pitch-lane__dot"
-              r={6}
-              cx={playheadX}
-              cy={laneY(newest.midi, range)}
-            />
-          )}
         </svg>
         <div className="pitch-lane__labels" aria-hidden="true">
           {labels.map((label) => (
@@ -202,6 +197,17 @@ export function PitchLane({
             />
           ))}
         </div>
+        {/* HTML, so it stays round on the stretched svg (VC-038). */}
+        {showDot && newest?.midi != null && (
+          <span
+            className="pitch-lane__dot"
+            aria-hidden="true"
+            style={{
+              left: percent(playheadX, LANE_WIDTH),
+              top: percent(laneY(newest.midi, range), LANE_HEIGHT),
+            }}
+          />
+        )}
       </div>
       {children}
       <ul className="pitch-lane__legend">

@@ -66,7 +66,8 @@ test('the lyrics, the legend and the transport do not move when the line changes
       expect(Math.abs(second[i][key] - first[i][key])).toBeLessThanOrEqual(0.5);
     }
   }
-  expect(first[0].height).toBeCloseTo(60, 0);
+  // VC-038: 72px on wide screens (60px below 720px).
+  expect(first[0].height).toBeCloseTo(72, 0);
 });
 
 test('at 360px the lines fit without truncation and the page does not scroll sideways', async ({

@@ -110,6 +110,14 @@ describe('PitchLane', () => {
     ).toBeInTheDocument();
   });
 
+  it('stretches the 800 × 280 svg to the lane box (VC-038)', () => {
+    const { q } = setup();
+    const svg = q('svg')[0];
+    expect(svg.getAttribute('viewBox')).toBe('0 0 800 280');
+    expect(svg.getAttribute('preserveAspectRatio')).toBe('none');
+    expect(svg.getAttribute('height')).toBe('100%');
+  });
+
   it('names the img with a voice', () => {
     setup('Choir voice 2');
     expect(
@@ -175,7 +183,11 @@ describe('PitchLane', () => {
     expect(q('.pitch-lane__trace')).toHaveLength(1);
     const dot = q('.pitch-lane__dot');
     expect(dot).toHaveLength(1);
-    expect(Number(dot[0].getAttribute('cy'))).toBeCloseTo(130);
+    // An HTML span over the stretched svg (VC-038), placed in percent of the 800 × 280 lane.
+    expect(dot[0].tagName).toBe('SPAN');
+    expect(parseFloat((dot[0] as HTMLElement).style.top)).toBeCloseTo((130 / 280) * 100, 3);
+    const x1 = Number(q('.pitch-lane__playhead')[0].getAttribute('x1'));
+    expect(parseFloat((dot[0] as HTMLElement).style.left)).toBeCloseTo((x1 / 800) * 100, 3);
     endRun();
     expect(q('.pitch-lane__dot')).toHaveLength(0);
     expect(q('.pitch-lane__trace')).toHaveLength(1);

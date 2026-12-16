@@ -1,13 +1,15 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { describePitch } from '../../audio/notes.ts';
 import { tuningMeter } from '../../components/meters.ts';
-import { formatPitch, type PitchText } from './formatPitch.ts';
+import { centsZoneText, formatPitch, type PitchText } from './formatPitch.ts';
 import { usePitchAnalysis, type PitchReading, type UsePitchOptions } from './usePitch.ts';
 
 export interface PitchPanelProps {
   stream: MediaStream;
   audio: UsePitchOptions['audio'];
   onReading?: (reading: PitchReading | null) => void;
+  /** In full screen (VC-038) a "+6 cents · on pitch" line shows under the big note. */
+  fullScreen?: boolean;
   /** Rendered last in the section, after the tuning meter (the pitch lane, VC-022). */
   children?: ReactNode;
 }
@@ -27,7 +29,13 @@ function pitchView(hz: number): PitchView {
 }
 
 /** Live note name, cents and frequency of the mic. Re-renders only when the text changes. */
-export function PitchPanel({ stream, audio, onReading, children }: PitchPanelProps) {
+export function PitchPanel({
+  stream,
+  audio,
+  onReading,
+  fullScreen = false,
+  children,
+}: PitchPanelProps) {
   const [text, setText] = useState<PitchView | null>(null);
   // Last text set, compared outside React so an unchanged reading causes no state update at all.
   const shownRef = useRef<PitchView | null>(null);
@@ -54,6 +62,11 @@ export function PitchPanel({ stream, audio, onReading, children }: PitchPanelPro
             <p className="pitch-card__note" aria-hidden="true">
               {text.noteName}
             </p>
+            {fullScreen && meter && (
+              <p className="pitch-card__zone" data-zone={meter.zone} aria-hidden="true">
+                {centsZoneText(text.cents, meter.zone)}
+              </p>
+            )}
             <p className="pitch-card__cents">{text.note}</p>
             <p className="pitch-card__hz">{text.frequency}</p>
           </>

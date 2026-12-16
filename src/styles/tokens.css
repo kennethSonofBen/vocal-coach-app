@@ -16,6 +16,8 @@
   --pitch-tint: #13283a;
   --pitch-text: #8fd6ff;
   --miss: #e0663a;
+  /* Full screen's "on pitch" line (VC-038). */
+  --on-pitch: #6fd39a;
 
   /* Pitch lane (VC-022). */
   --lane-bg: #12162a;
