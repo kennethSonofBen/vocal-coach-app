@@ -16,6 +16,7 @@ import { splitVoiceParts } from '../../score/splitVoices.ts';
 import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
 import { downloadFile } from './downloadFile.ts';
+import { LyricEditor } from './LyricEditor.tsx';
 
 export interface ScorePickerProps {
   /** Called when a part is selected (by the user, or automatically for a single-part score), and
@@ -36,6 +37,9 @@ const SCANNED_NOTICE =
   'Scanned score: notes, rhythms and lyrics may be wrong. Check them against the original.';
 const REUSED_NOTICE =
   'Opened your saved scan of this file. To scan it again, remove it from Recent scans.';
+const SAVED_NOTE = 'Your lyric changes are saved.';
+const NOT_SAVED_NOTE =
+  'Your changes could not be saved in Recent scans. Use Download .mxl to keep them.';
 
 function errorMessage(error: unknown): string {
   return error instanceof ScoreParseError ? error.message : 'This file could not be opened.';
@@ -67,6 +71,15 @@ const SAVE_WAIT_MS = 500;
 interface Prepared {
   written: Score;
   unrolled: Score;
+}
+
+/** The Recent scans entry of the loaded scan: an edit replaces it. */
+type ScanEntry = Omit<SavedScan, 'savedAt'>;
+
+/** The part and voice to select again when an edited scan is shown. */
+interface Keep {
+  partId: string | undefined;
+  voice: string | undefined;
 }
 
 /** A new Recent scans list to show; undefined `recent` means the list is empty. */
@@ -133,6 +146,13 @@ export function ScorePicker({
   const [recent, setRecent] = useState<SavedScanInfo[]>();
   /** True when the loaded score is a saved scan reused for the same source file. */
   const [reusedNotice, setReusedNotice] = useState(false);
+  /** The loaded scan's entry (id, name and current bytes), which "Edit lyrics" edits. */
+  const [scanEntry, setScanEntry] = useState<ScanEntry>();
+  /** True while the lyric editor is open. */
+  const [editing, setEditing] = useState(false);
+  /** The outcome of the last lyric save, shown in the status slot. */
+  const [saved, setSaved] = useState<'saved' | 'failed'>();
+  const editButton = useRef<HTMLButtonElement>(null);
   const listCount = useRef(0);
   const loadCount = useRef(0);
   const scanAbort = useRef<AbortController>(undefined);
@@ -206,26 +226,52 @@ export function ScorePicker({
     });
   };
 
-  /** Shows a prepared score; every state change happens in this one synchronous batch. */
+  /**
+   * Shows a prepared score; every state change happens in this one synchronous batch. `keep`
+   * selects the given part and voice again (after a lyric save) where the new score has them.
+   */
   const show = (
     { written, unrolled }: Prepared,
     {
       scanned: fromScan,
       file,
+      entry,
       reused = false,
       update,
-    }: { scanned: boolean; file: File; reused?: boolean; update?: ListUpdate },
+      keep,
+      savedState,
+    }: {
+      scanned: boolean;
+      file: File;
+      entry?: ScanEntry;
+      reused?: boolean;
+      update?: ListUpdate;
+      keep?: Keep;
+      savedState?: 'saved' | 'failed';
+    },
   ) => {
     setScore(written);
     setPerformed(unrolled);
     setScanned(fromScan);
     setScannedFile(fromScan ? file : undefined);
+    setScanEntry(fromScan ? entry : undefined);
     setReusedNotice(reused);
+    setSaved(savedState);
+    setEditing(false);
     if (update) setRecent(update.recent);
     onClear?.();
     setError(undefined);
     setPartId(undefined);
     setVoice(undefined);
+    const kept = keep?.partId && written.parts.find((p) => p.id === keep.partId);
+    if (kept && kept.notes.length > 0) {
+      setPartId(kept.id);
+      const keptVoice = partVoices(kept).some((v) => v.voice === keep.voice)
+        ? keep.voice
+        : undefined;
+      selectVoice(unrolled, kept.id, keptVoice);
+      return;
+    }
     const withNotes = written.parts.filter((p) => p.notes.length > 0);
     if (withNotes.length === 1) select(unrolled, withNotes[0].id);
   };
@@ -254,17 +300,63 @@ export function ScorePicker({
       if (update) setRecent(update.recent);
       return;
     }
-    show(prepared, { scanned: true, file, reused, update });
+    show(prepared, { scanned: true, file, entry, reused, update });
   };
 
   /** Loads a saved scan like a fresh one, and marks it as just used. */
   const loadSaved = (saved: SavedScan, load: number, reused: boolean) =>
     openScanned(scanResultFile(saved.bytes, saved.name), load, saved, reused);
 
+  /**
+   * Saves the edited scan in place of its Recent scans entry (save before show, as a scan), then
+   * shows it with the same part and voice selected and the save's outcome in the status slot.
+   */
+  const saveEdited = async (bytes: Uint8Array) => {
+    if (!scanEntry) return;
+    const load = ++loadCount.current;
+    const buffer = bytes.slice().buffer;
+    const entry: ScanEntry = { id: scanEntry.id, name: scanEntry.name, bytes: buffer };
+    const file = scanResultFile(buffer, entry.name);
+    const keep = { partId, voice };
+    let prepared: Prepared;
+    try {
+      prepared = await prepare(file);
+    } catch (e) {
+      if (load === loadCount.current) setError(errorMessage(e));
+      return;
+    }
+    if (load !== loadCount.current) return;
+    const update = await saveAndList(stamped(entry));
+    if (load !== loadCount.current) {
+      if (update) setRecent(update.recent);
+      return;
+    }
+    show(prepared, {
+      scanned: true,
+      file,
+      entry,
+      reused: reusedNotice,
+      update,
+      keep,
+      savedState: update ? 'saved' : 'failed',
+    });
+  };
+
+  const closeEditor = () => {
+    setEditing(false);
+    editButton.current?.focus();
+  };
+
+  const saveEditor = (bytes: Uint8Array) => {
+    closeEditor();
+    void saveEdited(bytes);
+  };
+
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     const load = ++loadCount.current;
+    setSaved(undefined);
     try {
       const prepared = await prepare(file);
       if (load === loadCount.current) show(prepared, { scanned: false, file });
@@ -282,6 +374,7 @@ export function ScorePicker({
     setScanning(true);
     // The status slot shows one thing at a time: a new scan replaces an old error.
     setError(undefined);
+    setSaved(undefined);
     const stem = stripExtension(file.name);
     // Without a store, nothing is awaited before the request (as before VC-020).
     let hash: string | undefined;
@@ -319,9 +412,10 @@ export function ScorePicker({
   const openSaved = async (id: string) => {
     if (!scanStore) return;
     const load = ++loadCount.current;
-    const saved = await scanStore.get(id).catch(() => undefined);
+    setSaved(undefined);
+    const entry = await scanStore.get(id).catch(() => undefined);
     if (load !== loadCount.current) return;
-    if (saved) await loadSaved(saved, load, false);
+    if (entry) await loadSaved(entry, load, false);
     else refreshRecent();
   };
 
@@ -403,10 +497,18 @@ export function ScorePicker({
             </p>
             <div className="indeterminate" aria-hidden="true" />
           </div>
+        ) : error ? (
+          <p role="alert" className="alert score-picker__alert">
+            {error}
+          </p>
+        ) : saved === 'failed' ? (
+          <p role="alert" className="alert score-picker__alert">
+            {NOT_SAVED_NOTE}
+          </p>
         ) : (
-          error && (
-            <p role="alert" className="alert score-picker__alert">
-              {error}
+          saved === 'saved' && (
+            <p role="status" className="banner banner--info">
+              {SAVED_NOTE}
             </p>
           )
         )}
@@ -449,14 +551,24 @@ export function ScorePicker({
       {score && reusedNotice && <p className="banner banner--warning">{REUSED_NOTICE}</p>}
       {score && scanned && <p className="banner banner--warning">{SCANNED_NOTICE}</p>}
       {score && scanned && scannedFile && (
-        <p>
+        <p className="score-picker__file-actions">
           <button
             type="button"
             className="btn btn--secondary"
             onClick={() => downloadFile(scannedFile, scannedFile.name)}
           >
             Download .mxl
-          </button>
+          </button>{' '}
+          {scanEntry && (
+            <button
+              ref={editButton}
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setEditing(true)}
+            >
+              Edit lyrics
+            </button>
+          )}
         </p>
       )}
       {score && (
@@ -514,6 +626,14 @@ export function ScorePicker({
             <p className="muted">Pick your part</p>
           )}
         </>
+      )}
+      {score && editing && scanEntry && (
+        <LyricEditor
+          title={score.title ?? scanEntry.name}
+          bytes={new Uint8Array(scanEntry.bytes)}
+          onSave={saveEditor}
+          onClose={closeEditor}
+        />
       )}
     </section>
   );

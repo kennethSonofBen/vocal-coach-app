@@ -560,6 +560,97 @@ input[type='checkbox'] {
   overflow: hidden;
 }
 
+/* "Download .mxl" and "Edit lyrics" share one row (VC-041). */
+.score-picker__file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A modal dialog laid over the page (fixed), so opening or closing it moves nothing; its
+   content scrolls inside (VC-041). */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(5 7 15 / 0.72);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(760px, 100%);
+  max-height: 100%;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.dialog__title {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.lyric-editor__selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.lyric-editor__selects label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.lyric-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+}
+
+.lyric-field {
+  display: grid;
+  gap: 2px;
+}
+
+.lyric-field__pitch {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.lyric-field input[type='text'] {
+  width: 8ch;
+  min-width: 0;
+}
+
 .hero {
   display: grid;
   gap: 8px;

@@ -19,6 +19,13 @@ function fallbackPath(files: Unzipped): string | undefined {
   );
 }
 
+/** The path of the score entry: the container's rootfile if present, else the first
+ * `.musicxml`/`.xml` file outside `META-INF/`. */
+export function musicXmlPath(files: Unzipped): string | undefined {
+  const fromContainer = rootfilePath(files);
+  return fromContainer && files[fromContainer] ? fromContainer : fallbackPath(files);
+}
+
 /** Extracts the MusicXML text from a compressed `.mxl` file. Throws `ScoreParseError`. */
 export async function extractMusicXmlFromMxl(bytes: Uint8Array): Promise<string> {
   let files: Unzipped;
@@ -27,8 +34,7 @@ export async function extractMusicXmlFromMxl(bytes: Uint8Array): Promise<string>
   } catch {
     throw new ScoreParseError('This file is not a valid .mxl file.');
   }
-  const fromContainer = rootfilePath(files);
-  const path = fromContainer && files[fromContainer] ? fromContainer : fallbackPath(files);
+  const path = musicXmlPath(files);
   if (!path) {
     throw new ScoreParseError('This .mxl file contains no MusicXML score.');
   }
