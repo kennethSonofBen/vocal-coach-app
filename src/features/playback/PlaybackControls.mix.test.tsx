@@ -51,6 +51,7 @@ function fakePlayer() {
     setTrackGain: vi.fn(),
     getTrackGain: () => undefined,
     setAccompanimentGain: vi.fn(),
+    setSingVowels: vi.fn(),
   } satisfies MixPlayer;
 }
 type Factory = (

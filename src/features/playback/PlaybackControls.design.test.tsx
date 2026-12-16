@@ -40,6 +40,7 @@ const fakePlayer = (): MixPlayer => ({
   setTrackGain: vi.fn(),
   getTrackGain: () => undefined,
   setAccompanimentGain: () => {},
+  setSingVowels: () => {},
 });
 
 beforeEach(() => {

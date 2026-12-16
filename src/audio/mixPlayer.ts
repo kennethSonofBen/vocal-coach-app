@@ -1,3 +1,4 @@
+import { lyricSyllables } from '../score/lyrics.ts';
 import type { Note, Score } from '../score/types.ts';
 import { partVoices, selectNotes } from '../score/voices.ts';
 import type {
@@ -24,7 +25,9 @@ import {
   VIBRATO_FADE_SEC,
   VIBRATO_RATE_HZ,
   VOICE_WAVEFORM,
+  VOWEL_FORMANT_HZ,
 } from './voiceTone.ts';
+import { vowelChanges, vowelTimeline, type VowelChanges } from './vowels.ts';
 
 /** Time between `play()` and the first note, so the first note is not clipped. */
 export const LEAD_SEC = 0.1;
@@ -65,6 +68,9 @@ export interface MixPlayer extends PartPlayer {
   getTrackGain(id: string): number | undefined;
   /** `setTrackGain` on every track except `'mine'`. */
   setAccompanimentGain(gain: number, rampSec?: number): void;
+  /** Whether the user's part sings the lyric vowels (on when created) or a plain "ah" (VC-028).
+   * While playing, a change restarts from the current position, like `setRate`. */
+  setSingVowels(on: boolean): void;
 }
 
 /**
@@ -203,17 +209,27 @@ function startAccompanimentNote(
   return { nodes: [osc, envelope], sources: [osc], stopAt };
 }
 
-/** Shared "ah" formant filter bank into `output`. Returns its input and all its nodes. */
+/** Shared formant filter bank into `output`, starting at `vowels.initial` and gliding to each
+ * vowel change of the run (VC-028). Returns its input and all its nodes. */
 function createVoiceChain(
   ctx: AudioContextLike,
   output: AudioNodeLike,
+  vowels: VowelChanges,
+  startAt: number,
 ): { input: AudioNodeLike; nodes: AudioNodeLike[] } {
   const input = ctx.createGain();
   const nodes: AudioNodeLike[] = [input];
-  for (const formant of FORMANTS) {
+  FORMANTS.forEach((formant, i) => {
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = formant.frequency;
+    let previous = VOWEL_FORMANT_HZ[vowels.initial][i];
+    filter.frequency.value = previous;
+    for (const change of vowels.changes) {
+      const next = VOWEL_FORMANT_HZ[change.vowel][i];
+      filter.frequency.setValueAtTime(previous, startAt + change.sec);
+      filter.frequency.linearRampToValueAtTime(next, startAt + change.sec + change.glideSec);
+      previous = next;
+    }
     filter.Q.value = formant.q;
     const gain = ctx.createGain();
     gain.gain.value = formant.gain;
@@ -221,7 +237,7 @@ function createVoiceChain(
     filter.connect(gain);
     gain.connect(output);
     nodes.push(filter, gain);
-  }
+  });
   return { input, nodes };
 }
 
@@ -266,6 +282,9 @@ export function createMixPlayer(
   const trackList = options.soloMine ? allTracks.filter((t) => t.mine) : allTracks;
   const map = buildTempoMap(score.tempos);
   const endQuarter = Math.max(0, ...trackList.map((t) => playbackEndQuarter(t)));
+  const mineNotes = trackList.find((t) => t.mine)?.notes ?? [];
+  const timeline = vowelTimeline(lyricSyllables(mineNotes, score.measures));
+  let singVowels = true;
 
   const gainStates = new Map<string, GainState>(
     Object.entries(initialGains(trackList, options)).map(([id, target]) => [
@@ -387,7 +406,10 @@ export function createMixPlayer(
       trackGains.set(track.id, gain);
       let input: AudioNodeLike = gain;
       if (track.mine) {
-        const chain = createVoiceChain(ctx, gain);
+        const vowels: VowelChanges = singVowels
+          ? vowelChanges(timeline, map, { fromQuarter, toQuarter: runEnd, rate })
+          : { initial: 'ah', changes: [] };
+        const chain = createVoiceChain(ctx, gain, vowels, startAt);
         nodes.push(...chain.nodes);
         input = chain.input;
       }
@@ -473,6 +495,11 @@ export function createMixPlayer(
     getTrackGain: (id) => gainStates.get(id)?.target,
     setAccompanimentGain(gain, rampSec) {
       for (const track of trackList) if (!track.mine) setTrackGain(track.id, gain, rampSec);
+    },
+    setSingVowels(on) {
+      if (on === singVowels) return;
+      singVowels = on;
+      if (anchor && timeline.length > 0) startFrom(currentPosition());
     },
   };
   return player;

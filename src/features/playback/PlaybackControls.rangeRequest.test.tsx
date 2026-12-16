@@ -44,6 +44,7 @@ function fakePlayer() {
     setTrackGain: vi.fn(),
     getTrackGain: () => undefined,
     setAccompanimentGain: () => {},
+    setSingVowels: () => {},
   } satisfies MixPlayer;
 }
 

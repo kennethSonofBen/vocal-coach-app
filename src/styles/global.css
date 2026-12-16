@@ -1422,6 +1422,11 @@ input[type='checkbox'] {
   font-variant-numeric: tabular-nums;
 }
 
+.mix-grid__option {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
 .mix-grid__hint {
   grid-column: 1 / -1;
   font-size: 0.875rem;

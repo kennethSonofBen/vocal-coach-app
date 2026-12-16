@@ -49,6 +49,7 @@ function fakePlayer() {
     setTrackGain: vi.fn(),
     getTrackGain: () => undefined,
     setAccompanimentGain: () => {},
+    setSingVowels: () => {},
     moveTo: (q: number) => (position = q),
   } satisfies MixPlayer & { moveTo(q: number): void };
   return player;
