@@ -182,6 +182,9 @@ export function PitchLane({
   // "Breathe next" during the beat before a breath, "Breathe" during the breath itself.
   const cuePhase = running && !!shownLane?.running ? breathCuePhase(breaths, position) : undefined;
   const cue = cuePhase?.index ?? -1;
+  // "Edit in lane" hides while a run plays, on the cue's own condition: at 320 and 375 px it
+  // would cover the cue and the upcoming high notes (VC-046 amendment). It keeps its space.
+  const playing = running && !!shownLane?.running;
   const shownBreaths = breaths
     .map((point, index) => ({ point, index, end: breathTintEnd(point) }))
     .filter(({ point, end }) => end > span.from && point.fromQuarter < span.to);
@@ -334,6 +337,7 @@ export function PitchLane({
             type="button"
             ref={editButtonRef}
             className="btn btn--secondary pitch-lane__edit"
+            data-hidden={playing ? 'true' : undefined}
             aria-disabled={edit ? 'true' : undefined}
             onClick={() => {
               if (!edit) onEditStart();

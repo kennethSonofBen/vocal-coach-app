@@ -1,8 +1,8 @@
 // VC-046: editing notes in the lane, wired through App. Entering edit mode (focus, first note,
-// locked transport, a run stopped first), selecting, moving, saving through ScorePicker's
+// locked transport, hidden during a run, a loop-gap run stopped first), selecting, moving, saving through ScorePicker's
 // opened-file save, discarding (Stop editing, Escape, a new part or file) and the mic toggle.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import App from './App.tsx';
 import { laneRange, laneY } from './audio/lane.ts';
 import fourA4 from '../e2e/fixtures/four-a4.musicxml?raw';
@@ -47,6 +47,27 @@ async function soprano() {
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
+/** "Edit in lane", also while it is hidden. */
+const editButton = () => screen.getByRole('button', { name: 'Edit in lane', hidden: true });
+
+/**
+ * Adds the real `.pitch-lane__edit[data-hidden='true']` rule from global.css (jsdom loads no
+ * stylesheet), so the accessibility queries see what a browser sees.
+ */
+// The app's tsconfig has no Node types; Vitest runs in Node from the project root.
+const NODE_FS = 'node:fs';
+async function hideRuleInJsdom() {
+  const fs = (await import(/* @vite-ignore */ NODE_FS)) as {
+    readFileSync: (path: string, encoding: 'utf8') => string;
+  };
+  const css = fs.readFileSync('src/styles/global.css', 'utf8');
+  const rule = /\.pitch-lane__edit\[data-hidden='true'\]\s*\{[^}]*\}/.exec(css)?.[0];
+  expect(rule).toContain('visibility: hidden');
+  const style = document.createElement('style');
+  style.textContent = rule!;
+  document.head.append(style);
+  onTestFinished(() => style.remove());
+}
 const editBar = () => screen.getByRole('group', { name: 'Edit notes in the lane' });
 const queryEditBar = () => screen.queryByRole('group', { name: 'Edit notes in the lane' });
 const info = () => document.querySelector('.lane-edit__note')!.textContent;
@@ -92,21 +113,78 @@ describe('VC-046: Edit in lane', () => {
     for (const control of controls) expect(control).toBeDisabled();
   });
 
-  it('stops a run first, reporting it as stopped and clearing the lane', async () => {
-    const { ctx, frames, onRunResult } = renderApp();
+  it('hides "Edit in lane" while a scoring run plays and while paused, and shows it after Stop', async () => {
+    // The microphone is off here, and a scoring run still starts: Play calls `scoring.startRun`
+    // whatever the mic does, so the cue's condition (`running && lane.running`) holds.
+    const { ctx, frames } = renderApp();
+    await hideRuleInJsdom();
     open(fourA4, 'four-a4.musicxml');
     await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+    const edit = editButton();
+    expect(edit).not.toHaveAttribute('data-hidden');
     fireEvent.click(button('Play'));
-    while (ctx.currentTime < 0.6) {
+    while (ctx.currentTime < 0.3) {
       ctx.advance(1 / 60);
       frames.runFrame();
     }
+    // Still mounted (no layout change), but out of the accessibility tree.
+    expect(edit).toBeInTheDocument();
+    expect(edit).toHaveAttribute('data-hidden', 'true');
+    expect(screen.queryByRole('button', { name: 'Edit in lane' })).toBeNull();
+    fireEvent.click(button('Pause'));
+    expect(edit).toHaveAttribute('data-hidden', 'true');
+    expect(screen.queryByRole('button', { name: 'Edit in lane' })).toBeNull();
+    fireEvent.click(button('Stop'));
+    expect(edit).not.toHaveAttribute('data-hidden');
+    expect(button('Edit in lane')).toBe(edit);
+  });
+
+  it('in a loop gap it shows, and clicking it clears the lane and starts no next pass', async () => {
+    const { ctx, frames, onRunResult } = renderApp();
+    await hideRuleInJsdom();
+    open(fourA4, 'four-a4.musicxml');
+    await screen.findByRole('button', { name: 'Play' }, { timeout: 5000 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const playFor = (seconds: number) => {
+      const until = ctx.currentTime + seconds;
+      while (ctx.currentTime < until) {
+        ctx.advance(1 / 60);
+        frames.runFrame();
+      }
+    };
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Loop' }));
+    fireEvent.click(button('Play'));
+    playFor(0.6);
+    expect(screen.queryByRole('button', { name: 'Edit in lane' })).toBeNull();
+    // four-a4 lasts 1 s; the end check fires ~1.12 s after Play and the 1 s loop gap starts.
+    playFor(0.6);
+    act(() => vi.advanceTimersByTime(1130));
+    expect(screen.getByText('Loop 1')).toBeInTheDocument();
+    // In the grace period (VC-034) the run still counts as running: still hidden.
+    expect(onRunResult).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Edit in lane' })).toBeNull();
+    // After it (latency plus a 0.1 s margin, well under 0.3 s here), still in the gap: the pass
+    // is reported and the button shows.
+    act(() => vi.advanceTimersByTime(300));
+    expect(screen.getByText('Loop 1')).toBeInTheDocument();
+    expect(onRunResult).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ completed: true }),
+    );
+    expect(bars().some((b) => b.getAttribute('data-status') !== 'upcoming')).toBe(true);
     fireEvent.click(button('Edit in lane'));
+    expect(editBar()).toBeInTheDocument();
+    // The pass was already reported; stopping in the gap reports nothing more.
     expect(onRunResult).toHaveBeenCalledTimes(1);
-    expect(onRunResult.mock.calls[0][0].completed).toBe(false);
     expect(button('Play')).toBeDisabled();
     expect(bars().every((b) => b.getAttribute('data-status') === 'upcoming')).toBe(true);
     expect(document.querySelector('.pitch-lane__trace')).toBeNull();
+    // No next pass after the gap.
+    act(() => vi.advanceTimersByTime(3000));
+    playFor(0.5);
+    expect(onRunResult).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/^Loop \d/)).toBeNull();
+    expect(bars().every((b) => b.getAttribute('data-status') === 'upcoming')).toBe(true);
+    vi.useRealTimers();
     fireEvent.click(button('Stop editing'));
     expect(button('Play')).toBeEnabled();
     expect(bars().every((b) => b.getAttribute('data-status') === 'upcoming')).toBe(true);

@@ -29,7 +29,7 @@ const measures: Measure[] = [
 ];
 
 function stubController() {
-  const snapshot: ScoringSnapshot = { hits: 0, judged: 0, running: false };
+  let snapshot: ScoringSnapshot = { hits: 0, judged: 0, running: false };
   let lane: LaneData | undefined;
   const listeners = new Set<() => void>();
   return {
@@ -44,6 +44,17 @@ function stubController() {
     setLane: (targets: ScoringTarget[]) =>
       act(() => {
         lane = { targets, judgements: new Map(), trace: [], fromQuarter: 0, running: false };
+        listeners.forEach((l) => l());
+      }),
+    /** Starts a run (snapshot and lane running), or ends it as Stop or a loop pass's end does. */
+    setRunning: (running: boolean) =>
+      act(() => {
+        if (running) {
+          lane = { targets: [], judgements: new Map(), trace: [], fromQuarter: 0, running: true };
+        } else if (lane) {
+          lane.running = false;
+        }
+        snapshot = { ...snapshot, running };
         listeners.forEach((l) => l());
       }),
   };
@@ -98,6 +109,19 @@ describe('VC-046: PitchLane edit mode', () => {
     expect(editButton().closest('.pitch-lane')).not.toBeNull();
     fireEvent.click(editButton());
     expect(onEditStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides "Edit in lane" while a run plays, keeping it mounted, and shows it when the run ends', () => {
+    const { controller } = setup();
+    const button = editButton();
+    expect(button).not.toHaveAttribute('data-hidden');
+    controller.setRunning(true);
+    // Still mounted (it keeps its space); the CSS gives it visibility: hidden.
+    const hidden = screen.getByRole('button', { name: 'Edit in lane', hidden: true });
+    expect(hidden).toBe(button);
+    expect(hidden).toHaveAttribute('data-hidden', 'true');
+    controller.setRunning(false);
+    expect(editButton()).not.toHaveAttribute('data-hidden');
   });
 
   it('has no button without onEditStart', () => {

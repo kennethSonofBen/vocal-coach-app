@@ -2,14 +2,17 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 // VC-046: editing notes in the pitch lane, in Chromium. Nothing on the page moves when "Edit in
 // lane" shows, edit mode starts, notes are stepped and moved and editing stops; the edit bar's
-// buttons fit and never wrap; its height doesn't follow its text; the transport is locked
-// during playback; focus; tapping a note bar; and the round trip through Recent scans.
+// buttons fit and never wrap; its height doesn't follow its text; the button is hidden during
+// a scoring run (also over the breath cue at phone sizes); the transport is locked; focus;
+// tapping a note bar; and the round trip through Recent scans.
 // Layout assertions use heights and boxes, never text widths (CI renders a fallback font).
 
 const HYMN = 'e2e/fixtures/hymn-shared-lyrics.musicxml';
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 const PNG = 'e2e/fixtures/tiny-page.png';
 const MXL = 'e2e/fixtures/two-parts.mxl';
+const FOUR_A4 = 'e2e/fixtures/four-a4.musicxml';
+const BREATHS = 'e2e/fixtures/breaths.musicxml';
 
 type Viewport = { width: number; height: number };
 
@@ -26,6 +29,24 @@ async function openHymnSoprano(page: Page) {
   await expect(radio).toBeVisible({ timeout: 5000 });
   await radio.check();
   await expect(button(page, 'Edit in lane')).toBeVisible();
+}
+
+/**
+ * "Edit in lane" is mounted (its space is kept) but hidden: not visible, not in the
+ * accessibility tree, and not what a click at its place hits.
+ */
+async function expectHiddenEdit(page: Page) {
+  const raw = page.locator('.pitch-lane__edit');
+  await expect(raw).toHaveCount(1);
+  await expect(raw).toBeHidden();
+  await expect(raw).toHaveCSS('visibility', 'hidden');
+  await expect(button(page, 'Edit in lane')).toHaveCount(0);
+  const hit = await raw.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const doc = el.ownerDocument;
+    return doc.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  });
+  expect(hit).toBe(false);
 }
 
 async function scanTwoParts(page: Page) {
@@ -191,14 +212,32 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-test('the transport is locked while editing, and a run stops first', async ({ page }) => {
-  await openHymnSoprano(page);
+test('hidden while a scoring run plays or is paused; in a loop gap it stops the run and locks', async ({
+  page,
+}) => {
+  // four-a4: one part, four A4 quarters at 240 BPM (1 s), so a loop pass ends quickly. The mic
+  // is off: a scoring run starts on Play anyway, which is the condition the button hides on.
+  await page.goto('/');
+  await page.getByLabel('Open score').setInputFiles(FOUR_A4);
+  const edit = button(page, 'Edit in lane');
+  await expect(edit).toBeVisible({ timeout: 5000 });
+  const raw = page.locator('.pitch-lane__edit');
+  await page.getByRole('checkbox', { name: 'Loop' }).check();
   await button(page, 'Play').click();
   await expect(button(page, 'Pause')).toBeVisible();
-  await page.waitForTimeout(600);
-  const playhead = page.locator('.pitch-lane__playhead');
-  await button(page, 'Edit in lane').click();
+  await expectHiddenEdit(page);
+  await button(page, 'Pause').click();
+  await expect(button(page, 'Resume')).toBeVisible();
+  await expectHiddenEdit(page);
+  await button(page, 'Resume').click();
+  // The pass ends, its grace period passes, and the loop gap shows the button.
+  await expect(edit).toBeVisible({ timeout: 5000 });
+  await expect(page.getByText('Loop 1', { exact: true })).toBeVisible();
+  await expect(raw).toHaveCount(1);
+  await edit.click();
   await expect(editBar(page)).toBeFocused();
+  await expect(page.getByText('Loop 1', { exact: true })).toHaveCount(0);
+  const playhead = page.locator('.pitch-lane__playhead');
   // Stopped (Play again), and every control disabled.
   await expect(button(page, 'Play')).toBeDisabled();
   for (const name of ['Stop', 'Full screen', 'Hear first note']) {
@@ -225,6 +264,28 @@ test('the transport is locked while editing, and a run stops first', async ({ pa
   await expect(button(page, 'Play')).toBeEnabled();
   await expect(page.getByRole('slider', { name: 'Tempo' })).toBeEnabled();
 });
+
+for (const viewport of [
+  { width: 320, height: 640 },
+  { width: 375, height: 667 },
+]) {
+  test(`hidden over an active breath cue at ${viewport.width}×${viewport.height}`, async ({
+    page,
+  }) => {
+    // breaths: the first cue lights 2.7 s after Play. Visibility and boxes only, no widths.
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await page.getByLabel('Open score').setInputFiles(BREATHS);
+    await expect(button(page, 'Edit in lane')).toBeVisible({ timeout: 5000 });
+    await button(page, 'Play').click();
+    const cue = page.locator('.pitch-lane__breath-cue');
+    await expect(cue).toHaveAttribute('data-active', 'true', { timeout: 5000 });
+    await expect(cue).toBeVisible();
+    await expectHiddenEdit(page);
+    await expect(cue).toHaveAttribute('data-phase', 'now', { timeout: 5000 });
+    await expectHiddenEdit(page);
+  });
+}
 
 test('focus: on the bar on entry, kept by buttons at the ends, back on Edit in lane', async ({
   page,

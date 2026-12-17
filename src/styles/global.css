@@ -1542,6 +1542,12 @@ input[type='checkbox'] {
   z-index: 1;
 }
 
+/* Hidden while a run plays (VC-046 amendment): out of the Tab order and the accessibility tree,
+   and nothing moves. */
+.pitch-lane__edit[data-hidden='true'] {
+  visibility: hidden;
+}
+
 .practice[data-fullscreen] .pitch-lane__edit {
   display: none;
 }
