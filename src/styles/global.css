@@ -568,6 +568,15 @@ input[type='checkbox'] {
   gap: 8px;
 }
 
+/* On narrow screens the row is a two-column grid, so Download .mxl and Edit lyrics always share
+   the first line, whatever the font's widths (flex wrapping depended on the system font). */
+@media (max-width: 719.98px) {
+  .score-picker__file-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* A modal dialog laid over the page (fixed), so opening or closing it moves nothing; its
    content scrolls inside (VC-041). The grid row is capped to the viewport, so the dialog's
    max-height holds and its body scrolls on short screens (VC-049). */
