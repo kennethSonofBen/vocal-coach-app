@@ -204,13 +204,37 @@ describe('VC-041: saving', () => {
     const voice2 = within(voices).getAllByRole('radio')[2];
     fireEvent.click(voice2);
     onSelect.mockClear();
-    editAndSave('Bar 1, note 3, G5', 'jah');
+    // VC-052: the editor opens on the practised line, Tenor voice 2, whose one field is A4.
+    editAndSave('Bar 1, note 1, A4', 'ah');
     await within(slot()).findByRole('status');
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect.mock.calls[0].slice(1)).toEqual(['P2', '2']);
     expect(
       within(screen.getByRole('group', { name: 'Voices' })).getAllByRole('radio')[2],
     ).toBeChecked();
+  });
+
+  it('VC-052: opens the editor on the practised part and voice, and again after a save', async () => {
+    okFetch();
+    render(<ScorePicker omrUrl="http://omr.test" scanStore={createMemoryScanStore()} />);
+    await scanned();
+    fireEvent.click(screen.getByRole('radio', { name: /^Tenor/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Voices' })).getAllByRole('radio')[2]);
+    fireEvent.click(editButton());
+    expect(within(dialog()).getByRole('combobox', { name: 'Part' })).toHaveDisplayValue('Tenor');
+    expect(within(dialog()).getByRole('combobox', { name: 'Voice' })).toHaveDisplayValue('2');
+    expect(
+      within(dialog())
+        .getAllByRole('textbox')
+        .map((f) => f.getAttribute('aria-label')),
+    ).toEqual(['Bar 1, note 1, A4']);
+    fireEvent.change(field('Bar 1, note 1, A4'), { target: { value: 'ah' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save lyrics' }));
+    await within(slot()).findByRole('status');
+    fireEvent.click(editButton());
+    expect(within(dialog()).getByRole('combobox', { name: 'Part' })).toHaveDisplayValue('Tenor');
+    expect(within(dialog()).getByRole('combobox', { name: 'Voice' })).toHaveDisplayValue('2');
+    expect(field('Bar 1, note 1, A4').value).toBe('ah');
   });
 
   it('replaces the Recent scans entry (same id and name, new savedAt, new bytes) and reopens edited', async () => {

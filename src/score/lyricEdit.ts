@@ -184,6 +184,36 @@ export function readLyricChains(doc: Document): LyricPart[] {
   });
 }
 
+/** Where a written `<note>` sits among the lyric slots (VC-052). */
+export interface NoteSlot {
+  partId: string;
+  voice: string;
+  slot: LyricSlot;
+  /** Written pitch of this note (not the slot's first note), e.g. "A3". */
+  pitch: string;
+}
+
+/** VC-052: every sung `<note>` of the parts' slots (chord notes included), with its slot. */
+export function slotsByNote(parts: LyricPart[]): Map<Element, NoteSlot> {
+  const map = new Map<Element, NoteSlot>();
+  for (const part of parts) {
+    for (const { voice, slots } of part.voices) {
+      for (const slot of slots) {
+        for (const note of slot.notes) {
+          const pitch = firstChild(note, 'pitch');
+          map.set(note, {
+            partId: part.id,
+            voice,
+            slot,
+            pitch: pitch ? pitchName(pitch) : slot.pitch,
+          });
+        }
+      }
+    }
+  }
+  return map;
+}
+
 /** The editor's defaults: first part with a lyric, its voice with most lyrics, verse 1. */
 export function defaultPartIndex(parts: LyricPart[]): number {
   const index = parts.findIndex((p) => p.voices.some((v) => v.lyricCount > 0));
@@ -200,7 +230,7 @@ export function defaultVoice(part: LyricPart | undefined): LyricVoice | undefine
 }
 
 /** Verse 1 if the voice has it, else its lowest verse. */
-export function defaultVerse(voice: LyricVoice | undefined): string {
+export function defaultVerse<T extends Pick<LyricVoice, 'verses'>>(voice: T | undefined): string {
   const verses = voice?.verses ?? ['1'];
   return verses.includes('1') ? '1' : verses[0];
 }

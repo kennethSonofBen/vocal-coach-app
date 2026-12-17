@@ -225,7 +225,9 @@ for (const viewport of STABLE_VIEWPORTS) {
     }
   });
 
-  test(`Hark: Edit lyrics moves nothing across Verse, Voice and Part changes at ${viewport.width}x${viewport.height}`, async ({
+  // VC-052: the Part select lists the app's parts (Soprano, Alto, Tenor, Bass); each is one
+  // line, so there is no Voice select. No assertion depends on text width.
+  test(`Hark: Edit lyrics moves nothing across Verse and Part changes at ${viewport.width}x${viewport.height}`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
@@ -238,21 +240,23 @@ for (const viewport of STABLE_VIEWPORTS) {
     const voice = dialog.getByRole('combobox', { name: 'Voice', exact: true });
     const verse = dialog.getByRole('combobox', { name: 'Verse', exact: true });
     await expect(part).toHaveValue('0');
-    await expect(voice).toHaveValue('1');
+    await expect(part.locator('option:checked')).toHaveText('Soprano');
+    await expect(voice).toHaveCount(0);
     expect((await dialog.boundingBox())!.height).toBe(viewport.dialogHeight);
 
-    const before = await dialogBoxes(page, HARK_TITLE, true);
-    const steps: [string, () => Promise<unknown>][] = [
-      ['Verse 5', () => verse.selectOption('5')],
-      ['Verse 1', () => verse.selectOption('1')],
-      ['Voice 3', () => voice.selectOption('3')],
-      ['Voice 2', () => voice.selectOption('2')],
-      ['second part', () => part.selectOption({ index: 1 })],
-      ['first part', () => part.selectOption({ index: 0 })],
+    const before = await dialogBoxes(page, HARK_TITLE, false);
+    const steps: [string, () => Promise<unknown>, string][] = [
+      ['Verse 5', () => verse.selectOption('5'), '0'],
+      ['Verse 1', () => verse.selectOption('1'), '0'],
+      ['Tenor', () => part.selectOption({ label: 'Tenor' }), '2'],
+      ['Bass', () => part.selectOption({ label: 'Bass' }), '3'],
+      ['Soprano', () => part.selectOption({ label: 'Soprano' }), '0'],
     ];
-    for (const [name, step] of steps) {
+    for (const [name, step, partValue] of steps) {
       await step();
-      expect(await dialogBoxes(page, HARK_TITLE, true), name).toEqual(before);
+      await expect(part, name).toHaveValue(partValue);
+      await expect(voice, name).toHaveCount(0);
+      expect(await dialogBoxes(page, HARK_TITLE, false), name).toEqual(before);
       expect((await dialog.boundingBox())!.height, name).toBe(viewport.dialogHeight);
     }
   });

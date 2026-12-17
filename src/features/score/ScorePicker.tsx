@@ -806,6 +806,8 @@ export function ScorePicker({
         <LyricEditor
           title={editTitle}
           bytes={new Uint8Array(editBytes)}
+          partId={partId}
+          voice={voice}
           onSave={saveEditor}
           onClose={closeEditor}
         />

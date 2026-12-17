@@ -1,17 +1,22 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
   applyLyricEdits,
-  defaultPartIndex,
   defaultVerse,
-  defaultVoice,
   displayValue,
   readLyricChains,
   shiftValues,
   slotLyric,
   type LyricEdit,
   type LyricPart,
-  type LyricSlot,
 } from '../../score/lyricEdit.ts';
+import {
+  defaultLine,
+  defaultLineVoice,
+  joinNames,
+  readLyricLines,
+  type LinePart,
+  type LyricField,
+} from '../../score/lyricLines.ts';
 import {
   readMusicXmlFile,
   writeMusicXmlFile,
@@ -23,6 +28,10 @@ export interface LyricEditorProps {
   title: string;
   /** The scan's file (`.mxl` or plain MusicXML). */
   bytes: Uint8Array;
+  /** VC-052: the practised part's id (as in the app's part list); the editor opens on it. */
+  partId?: string;
+  /** VC-052: the practised voice of that part; undefined for "All voices". */
+  voice?: string;
   /** Called with the corrected file, in the scan's format. */
   onSave: (bytes: Uint8Array) => void;
   onClose: () => void;
@@ -30,13 +39,20 @@ export interface LyricEditorProps {
 
 interface Opened {
   source: MusicXmlSource;
-  parts: LyricPart[];
+  /** The written chains, to compare edits with the file. */
+  chains: LyricPart[];
+  /** The practised lines (VC-052). */
+  parts: LinePart[];
 }
 
 function openFile(bytes: Uint8Array): Opened | undefined {
   try {
     const source = readMusicXmlFile(bytes);
-    return { source, parts: readLyricChains(source.doc) };
+    return {
+      source,
+      chains: readLyricChains(source.doc),
+      parts: readLyricLines(source.doc),
+    };
   } catch {
     return undefined;
   }
@@ -45,39 +61,55 @@ function openFile(bytes: Uint8Array): Opened | undefined {
 const editKey = (partId: string, voice: string, verse: string, slot: number) =>
   JSON.stringify([partId, voice, verse, slot]);
 
-/** Slots grouped by their measure, in order. */
-function byBar(slots: LyricSlot[]): LyricSlot[][] {
-  const bars: LyricSlot[][] = [];
-  for (const slot of slots) {
+/** Fields grouped by their measure, in order, with their index in the line. */
+function byBar(fields: LyricField[]): { field: LyricField; index: number }[][] {
+  const bars: { field: LyricField; index: number }[][] = [];
+  fields.forEach((field, index) => {
     const last = bars[bars.length - 1];
-    if (last && last[0].measureIndex === slot.measureIndex) last.push(slot);
-    else bars.push([slot]);
-  }
+    if (last && last[0].field.slot.measureIndex === field.slot.measureIndex) {
+      last.push({ field, index });
+    } else bars.push([{ field, index }]);
+  });
   return bars;
 }
 
+const label = (field: LyricField) => `Bar ${field.bar}, note ${field.position}, ${field.pitch}`;
+
 /** A dialog laid over the page for correcting a scan's lyrics, verse by verse (VC-041). */
-export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps) {
+export function LyricEditor({ title, bytes, partId, voice, onSave, onClose }: LyricEditorProps) {
   const [opened] = useState(() => openFile(bytes));
   const parts = opened?.parts ?? [];
-  const [partIndex, setPartIndex] = useState(() => defaultPartIndex(parts));
-  const [voiceId, setVoiceId] = useState(() => defaultVoice(parts[partIndex])?.voice);
-  const [verse, setVerse] = useState(() => defaultVerse(defaultVoice(parts[partIndex])));
-  /** Typed values, keyed by part, voice, verse and slot; kept across the selects. */
+  const [start] = useState(() => defaultLine(parts, partId, voice));
+  const [partIndex, setPartIndex] = useState(start.partIndex);
+  const [voiceId, setVoiceId] = useState(start.voice);
+  const [verse, setVerse] = useState(() =>
+    defaultVerse(parts[start.partIndex]?.lines.find((l) => l.voice === start.voice)),
+  );
+  /** Typed values, keyed by written part, voice, verse and slot; kept across the selects. */
   const [edits, setEdits] = useState<Map<string, LyricEdit>>(() => new Map());
-  /** VC-042: index of the slot whose field last had focus; the move starts there. */
+  /** VC-042: index (in the line) of the field that last had focus; the move starts there. */
   const [selected, setSelected] = useState<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
   const earlierRef = useRef<HTMLButtonElement>(null);
   const laterRef = useRef<HTMLButtonElement>(null);
-  /** The current voice's field inputs, by slot index. */
+  /** The current line's field inputs, by field index. */
   const inputRefs = useRef(new Map<number, HTMLInputElement>());
   const titleId = useId();
+  const borrowId = useId();
 
-  const part = parts[partIndex] as LyricPart | undefined;
-  const voice = part?.voices.find((v) => v.voice === voiceId);
-  const verses = voice?.verses ?? ['1'];
-  const oneVoice = !part || part.voices.length < 2;
+  const part = parts[partIndex] as LinePart | undefined;
+  const line = part?.lines.find((l) => l.voice === voiceId);
+  const verses = line?.verses ?? ['1'];
+  const oneVoice = !part || part.lines.length < 2;
+
+  /** Donor names of the line's borrowed syllables in the verse: they depend on the line and
+   * verse only (never on typed values), so the hint never changes while typing. */
+  const donors: string[] = [];
+  for (const field of line?.fields ?? []) {
+    const from = field.borrowed.get(verse)?.from;
+    if (from !== undefined && !donors.includes(from)) donors.push(from);
+  }
+  const donorId = (name: string) => `${borrowId}-${donors.indexOf(name)}`;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -89,42 +121,41 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
     target?.focus();
   }, []);
 
-  const valueOf = (slot: LyricSlot) =>
-    edits.get(editKey(part!.id, voice!.voice, verse, slot.index))?.value ??
-    displayValue(slotLyric(slot, verse));
+  const keyOf = (field: LyricField) =>
+    editKey(field.ref.partId, field.ref.voice, verse, field.ref.slot);
 
-  const setValue = (slot: LyricSlot, value: string) => {
-    const edit: LyricEdit = {
-      partId: part!.id,
-      voice: voice!.voice,
-      verse,
-      slot: slot.index,
-      value,
-    };
-    setEdits((old) => new Map(old).set(editKey(edit.partId, edit.voice, verse, slot.index), edit));
+  const valueOf = (field: LyricField) =>
+    edits.get(keyOf(field))?.value ?? displayValue(slotLyric(field.slot, verse));
+
+  const editOf = (field: LyricField, value: string): LyricEdit => ({
+    partId: field.ref.partId,
+    voice: field.ref.voice,
+    verse,
+    slot: field.ref.slot,
+    value,
+  });
+
+  const setValue = (field: LyricField, value: string) => {
+    setEdits((old) => new Map(old).set(keyOf(field), editOf(field, value)));
   };
 
-  const chainValues = () => voice?.slots.map(valueOf) ?? [];
-  const selectedSlot = selected === undefined ? undefined : voice?.slots[selected];
+  const fields = line?.fields ?? [];
+  const lineValues = () => fields.map(valueOf);
+  const selectedField = selected === undefined ? undefined : fields[selected];
   const canMove = (direction: -1 | 1) =>
-    selectedSlot !== undefined &&
-    shiftValues(chainValues(), selectedSlot.index, direction) !== undefined;
+    selected !== undefined &&
+    selectedField !== undefined &&
+    shiftValues(lineValues(), selected, direction) !== undefined;
 
   /** Shifts the current verse's syllables from the selected note one note earlier or later. */
   const move = (direction: -1 | 1) => {
-    if (!part || !voice || selectedSlot === undefined) return;
-    const from = selectedSlot.index;
-    const shifted = shiftValues(chainValues(), from, direction);
+    if (selected === undefined || selectedField === undefined) return;
+    const from = selected;
+    const shifted = shiftValues(lineValues(), from, direction);
     if (!shifted) return;
     const next = new Map(edits);
     for (let i = Math.min(from, from + direction); i < shifted.length; i++) {
-      next.set(editKey(part.id, voice.voice, verse, i), {
-        partId: part.id,
-        voice: voice.voice,
-        verse,
-        slot: i,
-        value: shifted[i],
-      });
+      next.set(keyOf(fields[i]), editOf(fields[i], shifted[i]));
     }
     const target = from + direction;
     setEdits(next);
@@ -138,24 +169,24 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
   /** True when some field differs from the lyric it showed when the dialog opened. */
   const changed = () =>
     [...edits.values()].some((edit) => {
-      const slot = parts
+      const slot = opened?.chains
         .find((p) => p.id === edit.partId)
         ?.voices.find((v) => v.voice === edit.voice)?.slots[edit.slot];
       return !!slot && edit.value !== displayValue(slotLyric(slot, edit.verse));
     });
 
   const pickPart = (index: number) => {
-    const picked = defaultVoice(parts[index]);
+    const picked = defaultLineVoice(parts[index]);
     setPartIndex(index);
     setSelected(undefined);
-    setVoiceId(picked?.voice);
-    setVerse(defaultVerse(picked));
+    setVoiceId(picked);
+    setVerse(defaultVerse(parts[index]?.lines.find((l) => l.voice === picked)));
   };
 
   const pickVoice = (id: string) => {
     setVoiceId(id);
     setSelected(undefined);
-    setVerse(defaultVerse(part?.voices.find((v) => v.voice === id)));
+    setVerse(defaultVerse(part?.lines.find((l) => l.voice === id)));
   };
 
   const save = () => {
@@ -191,7 +222,7 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
                 Part{' '}
                 <select value={partIndex} onChange={(e) => pickPart(Number(e.target.value))}>
                   {parts.map((p, i) => (
-                    <option key={p.id || i} value={i}>
+                    <option key={`${p.id}-${i}`} value={i}>
                       {p.name}
                     </option>
                   ))}
@@ -210,9 +241,9 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
                   disabled={oneVoice}
                   onChange={(e) => pickVoice(e.target.value)}
                 >
-                  {part?.voices.map((v) => (
-                    <option key={v.voice} value={v.voice}>
-                      {v.voice}
+                  {part?.lines.map((l) => (
+                    <option key={l.voice} value={l.voice}>
+                      {l.voice}
                     </option>
                   ))}
                 </select>
@@ -230,9 +261,7 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
             </div>
             <div className="lyric-editor__move">
               <p className="lyric-editor__from">
-                {selectedSlot
-                  ? `From Bar ${selectedSlot.bar}, note ${selectedSlot.position}, ${selectedSlot.pitch}`
-                  : 'Select a note to move from.'}
+                {selectedField ? `From ${label(selectedField)}` : 'Select a note to move from.'}
               </p>
               <div className="lyric-editor__move-buttons">
                 <button
@@ -256,38 +285,52 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
               </div>
             </div>
             <div className="dialog__body">
-              {voice ? (
-                byBar(voice.slots).map((slots) => (
-                  <fieldset key={slots[0].measureIndex} className="lyric-bar">
-                    <legend>Bar {slots[0].bar}</legend>
-                    {slots.map((slot) => (
-                      <label
-                        key={slot.index}
-                        className={
-                          slot.index === selected
-                            ? 'lyric-field lyric-field--selected'
-                            : 'lyric-field'
-                        }
-                      >
-                        <span className="lyric-field__pitch" aria-hidden="true">
-                          {slot.pitch}
-                        </span>
-                        <input
-                          ref={(el) => {
-                            if (el) inputRefs.current.set(slot.index, el);
-                            else inputRefs.current.delete(slot.index);
-                          }}
-                          type="text"
-                          className="lyric-field__input"
-                          aria-label={`Bar ${slot.bar}, note ${slot.position}, ${slot.pitch}`}
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={valueOf(slot)}
-                          onChange={(e) => setValue(slot, e.target.value)}
-                          onFocus={() => setSelected(slot.index)}
-                        />
-                      </label>
-                    ))}
+              {donors.length > 0 && part && (
+                <p className="lyric-editor__hint">
+                  Grey syllables are borrowed from {joinNames(donors)}. Type to give {part.name} its
+                  own.
+                </p>
+              )}
+              {donors.map((name) => (
+                <span key={name} id={donorId(name)} className="visually-hidden">
+                  Borrowed from {name}
+                </span>
+              ))}
+              {line ? (
+                byBar(line.fields).map((bar) => (
+                  <fieldset key={bar[0].field.slot.measureIndex} className="lyric-bar">
+                    <legend>Bar {bar[0].field.bar}</legend>
+                    {bar.map(({ field, index }) => {
+                      const value = valueOf(field);
+                      const borrowed = value === '' ? field.borrowed.get(verse) : undefined;
+                      const classes = ['lyric-field'];
+                      if (index === selected) classes.push('lyric-field--selected');
+                      if (borrowed) classes.push('lyric-field--borrowed');
+                      return (
+                        <label key={index} className={classes.join(' ')}>
+                          <span className="lyric-field__pitch" aria-hidden="true">
+                            {field.pitch}
+                          </span>
+                          <input
+                            ref={(el) => {
+                              if (el) inputRefs.current.set(index, el);
+                              else inputRefs.current.delete(index);
+                            }}
+                            type="text"
+                            className="lyric-field__input"
+                            aria-label={label(field)}
+                            aria-describedby={borrowed ? donorId(borrowed.from) : undefined}
+                            placeholder={borrowed?.value}
+                            title={borrowed?.value}
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={value}
+                            onChange={(e) => setValue(field, e.target.value)}
+                            onFocus={() => setSelected(index)}
+                          />
+                        </label>
+                      );
+                    })}
                   </fieldset>
                 ))
               ) : (

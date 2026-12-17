@@ -694,9 +694,29 @@ input[type='checkbox'] {
   color: var(--text-muted);
 }
 
+/* VC-052: 8ch of content box beside the 24 px padding and 2 px border; longer values scroll. */
 .lyric-field input[type='text'] {
-  width: 8ch;
+  width: calc(8ch + 26px);
   min-width: 0;
+  text-overflow: ellipsis;
+}
+
+/* VC-052: a syllable borrowed from another voice is a grey placeholder (about 7:1 on the
+   input), and its field has a dashed border; the border width is unchanged, so nothing moves. */
+.lyric-field__input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+  font-style: italic;
+}
+
+.lyric-field--borrowed .lyric-field__input {
+  border-style: dashed;
+}
+
+/* VC-052: the borrowed-syllables hint sits in the scrolling body, so it moves no control. */
+.lyric-editor__hint {
+  margin: 0;
+  color: var(--text-muted);
 }
 
 /* VC-042: the move bar. The line is always one line high; the buttons sit on their own line. */

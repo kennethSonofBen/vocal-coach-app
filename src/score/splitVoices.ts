@@ -249,6 +249,39 @@ export function staffHalves(part: Part): [Note[], Note[]] | undefined {
 
 const meanMidi = (part: Part) => part.notes.reduce((sum, n) => sum + n.midi, 0) / part.notes.length;
 
+/** True when `splitVoiceParts` names the halves Soprano, Alto, Tenor, Bass. */
+function isSatb(score: Score, splits: (StaffSplit | undefined)[]): boolean {
+  return (
+    score.parts.length === 2 &&
+    splits.every((s) => s !== undefined) &&
+    score.parts.every((p) => isGenericPartName(p.name)) &&
+    meanMidi(score.parts[0]) >= meanMidi(score.parts[1])
+  );
+}
+
+function namesOfHalves(
+  score: Score,
+  splits: (StaffSplit | undefined)[],
+): ([string, string] | undefined)[] {
+  const satb = isSatb(score, splits);
+  return score.parts.map((part, index): [string, string] | undefined => {
+    if (!splits[index]) return undefined;
+    if (satb) return [SATB_NAMES[index * 2], SATB_NAMES[index * 2 + 1]];
+    const paired = pairedVoiceNames(part.name);
+    if (paired) return paired;
+    const base = isGenericPartName(part.name) ? `Part ${index + 1}` : part.name;
+    return [`${base} (upper)`, `${base} (lower)`];
+  });
+}
+
+/**
+ * VC-052: per written part, the names `splitVoiceParts` gives its [upper, lower] halves, or
+ * `undefined` when the part doesn't split.
+ */
+export function halfPartNames(score: Score): ([string, string] | undefined)[] {
+  return namesOfHalves(score, score.parts.map(staffSplit));
+}
+
 /**
  * Replaces each part that holds two singers on one staff (see `staffHalves`) by two parts, the
  * upper one first. Returns the same object when no part splits.
@@ -256,20 +289,7 @@ const meanMidi = (part: Part) => part.notes.reduce((sum, n) => sum + n.midi, 0) 
 export function splitVoiceParts(score: Score): Score {
   const splits = score.parts.map(staffSplit);
   if (splits.every((s) => s === undefined)) return score;
-
-  const satb =
-    score.parts.length === 2 &&
-    splits.every((s) => s !== undefined) &&
-    score.parts.every((p) => isGenericPartName(p.name)) &&
-    meanMidi(score.parts[0]) >= meanMidi(score.parts[1]);
-
-  const halfNames = (part: Part, index: number): [string, string] => {
-    if (satb) return [SATB_NAMES[index * 2], SATB_NAMES[index * 2 + 1]];
-    const paired = pairedVoiceNames(part.name);
-    if (paired) return paired;
-    const base = isGenericPartName(part.name) ? `Part ${index + 1}` : part.name;
-    return [`${base} (upper)`, `${base} (lower)`];
-  };
+  const halfNames = namesOfHalves(score, splits);
 
   const usedIds = new Set(score.parts.filter((_, i) => !splits[i]).map((p) => p.id));
   const uniqueId = (wanted: string): string => {
@@ -281,8 +301,8 @@ export function splitVoiceParts(score: Score): Score {
 
   const parts = score.parts.flatMap((part, index): Part[] => {
     const split = splits[index];
-    if (!split) return [part];
-    const names = halfNames(part, index);
+    const names = halfNames[index];
+    if (!split || !names) return [part];
     return split.halves.map((half, k) => ({
       id: uniqueId(`${part.id}~${split.suffixes[k]}`),
       name: names[k],

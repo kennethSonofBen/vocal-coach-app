@@ -52,16 +52,26 @@ const measureEnd = (measures: Measure[], note: Note) => {
   return m ? m.startQuarter + m.durationQuarter : Infinity;
 };
 
+/** A lyric `shareLyrics` adds to a written note, and the staff half it is borrowed from. */
+export interface LyricLoan {
+  /** The written note (of `score.parts`) that gets the lyric. */
+  target: Note;
+  lyric: Lyric;
+  /** The donor: its written part's index, and its half of that part (0 = upper, 1 = lower). */
+  donor: { partIndex: number; half: 0 | 1 };
+}
+
 /**
- * Adds the donor's syllables to `added` for the receiver's notes: per verse, each syllable goes to
- * the receiver's first note starting in `[onset, min(next onset, measure end))`, unless that note
- * has its own lyric of the verse.
+ * Adds the donor's syllables to `loans` for the receiver's notes: per verse, each syllable goes
+ * to the receiver's first note starting in `[onset, min(next onset, measure end))`, unless that
+ * note has its own lyric of the verse.
  */
 function matchLyrics(
   receiver: VoiceNotes,
   donor: VoiceNotes,
+  from: LyricLoan['donor'],
   measures: Measure[],
-  added: Map<Note, Lyric[]>,
+  loans: LyricLoan[],
 ): void {
   for (const verse of versesOf(donor.notes)) {
     const syllables: { note: Note; lyric: Lyric }[] = [];
@@ -81,36 +91,55 @@ function matchLyrics(
       if (!found || found.lyrics.some((l) => l.verse === verse)) return;
       // A note given to both halves has one source: add the verse to it once.
       const target = receiver.sources.get(found) ?? found;
-      const list = added.get(target);
-      if (list?.some((l) => l.verse === verse)) return;
+      if (loans.some((l) => l.target === target && l.lyric.verse === verse)) return;
       const copy: Lyric = { verse: lyric.verse, text: lyric.text };
       if (lyric.syllabic !== undefined) copy.syllabic = lyric.syllabic;
-      if (list) list.push(copy);
-      else added.set(target, [copy]);
+      loans.push({ target, lyric: copy, donor: from });
     });
   }
 }
 
 /**
- * Lets a voice of a splitting part (see `staffHalves`) with few or no words borrow them from the
- * other voice of its part, else from the richer voice of the splitting part directly above.
- * Returns the same object when no voice borrows; otherwise only the notes that gain lyrics (and
- * their parts) are new objects.
+ * The lyrics `shareLyrics` adds (VC-052): a voice of a splitting part (see `staffHalves`) with
+ * few or no words borrows them from the other voice of its part, else from the richer voice of
+ * the splitting part directly above. In the order they are added.
  */
-export function shareLyrics(score: Score): Score {
+export function lyricLoans(score: Score): LyricLoan[] {
   const voices = score.parts.map((part) => staffHalfSources(part)?.map(voiceNotes));
 
-  const added = new Map<Note, Lyric[]>();
+  const loans: LyricLoan[] = [];
   voices.forEach((pair, i) => {
     if (!pair) return;
     const above = voices[i - 1];
-    const richerAbove = above && (above[1].count > above[0].count ? above[1] : above[0]);
+    const aboveHalf: 0 | 1 | undefined = above && (above[1].count > above[0].count ? 1 : 0);
     pair.forEach((receiver, k) => {
-      const candidates = [pair[1 - k], richerAbove];
-      const donor = candidates.find((d) => d !== undefined && borrows(receiver, d));
-      if (donor) matchLyrics(receiver, donor, score.measures, added);
+      const candidates: { voice: VoiceNotes | undefined; from: LyricLoan['donor'] }[] = [
+        { voice: pair[1 - k], from: { partIndex: i, half: (1 - k) as 0 | 1 } },
+        {
+          voice: above && aboveHalf !== undefined ? above[aboveHalf] : undefined,
+          from: { partIndex: i - 1, half: aboveHalf ?? 0 },
+        },
+      ];
+      const donor = candidates.find((d) => d.voice !== undefined && borrows(receiver, d.voice));
+      if (donor) matchLyrics(receiver, donor.voice!, donor.from, score.measures, loans);
     });
   });
+  return loans;
+}
+
+/**
+ * Lets a voice of a splitting part (see `staffHalves`) with few or no words borrow them from the
+ * other voice of its part, else from the richer voice of the splitting part directly above (see
+ * `lyricLoans`). Returns the same object when no voice borrows; otherwise only the notes that
+ * gain lyrics (and their parts) are new objects.
+ */
+export function shareLyrics(score: Score): Score {
+  const added = new Map<Note, Lyric[]>();
+  for (const { target, lyric } of lyricLoans(score)) {
+    const list = added.get(target);
+    if (list) list.push(lyric);
+    else added.set(target, [lyric]);
+  }
   if (added.size === 0) return score;
 
   const parts = score.parts.map((part) => {
