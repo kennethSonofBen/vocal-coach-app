@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   BAR_LABEL_Y,
   barLines,
@@ -19,6 +27,7 @@ import {
   type LaneMode,
 } from '../../audio/lane.ts';
 import { breathCuePhase, breathTintEnd, type BreathPoint } from '../../score/breaths.ts';
+import { laneOrder } from '../../score/laneEdit.ts';
 import type { Measure, Note } from '../../score/types.ts';
 import type { LaneData, ScoringController } from '../scoring/scoringController.ts';
 
@@ -33,6 +42,23 @@ export interface PitchLaneProps {
   children?: ReactNode;
   /** Where to breathe (VC-039): tints and marks in the lane, and a cue before each one. */
   breaths?: BreathPoint[];
+  /** Shows "Edit in lane" over the lane's top-right corner, which calls this (VC-046). */
+  onEditStart?: () => void;
+  /** Edit mode (VC-046): the notes are drawn as they are, the selected one (an index into the
+   * sounding notes by start) at the playhead, and a click on a bar selects it. */
+  edit?: LaneEditView;
+  /** The edit bar, laid over the page just under the lane while editing. */
+  editBar?: ReactNode;
+}
+
+export interface LaneEditView {
+  selected: number;
+  onSelect: (index: number) => void;
+  /** Lowest and highest MIDI drawn while editing: the pitch range covers them. */
+  low: number;
+  high: number;
+  /** Keys pressed in the lane block (arrows select and move, Escape stops). */
+  onKeyDown?: (event: KeyboardEvent) => void;
 }
 
 const NO_BREATHS: BreathPoint[] = [];
@@ -62,6 +88,9 @@ export function PitchLane({
   getContextTime,
   children,
   breaths = NO_BREATHS,
+  onEditStart,
+  edit,
+  editBar,
 }: PitchLaneProps) {
   const { running } = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [mode] = useState<LaneMode>(() => (reducedMotion() ? 'page' : 'scroll'));
@@ -89,14 +118,44 @@ export function PitchLane({
 
   const sounding = useMemo(() => notes.filter((n) => n.durationQuarter > 0), [notes]);
   const midis = useMemo(() => sounding.map((n) => n.midi), [sounding]);
-  const range = useMemo(() => laneRange(midis), [midis]);
+  const editLow = edit?.low;
+  const editHigh = edit?.high;
+  // While editing, the range also covers every pitch drawn so far, so it never shrinks.
+  const range = useMemo(
+    () =>
+      laneRange(
+        editLow === undefined || editHigh === undefined ? midis : [...midis, editLow, editHigh],
+      ),
+    [midis, editLow, editHigh],
+  );
+  const editing = edit !== undefined;
+  const order = useMemo(() => (editing ? laneOrder(notes) : []), [editing, notes]);
+
+  // Leaving edit mode returns focus to "Edit in lane" when focus was in the lane or lost with
+  // the edit bar (not when another control, e.g. a part, ended it).
+  const blockRef = useRef<HTMLDivElement>(null);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing) {
+      const active = document.activeElement;
+      if (!active || active === document.body || blockRef.current?.contains(active)) {
+        editButtonRef.current?.focus();
+      }
+    }
+    wasEditing.current = editing;
+  }, [editing]);
   const width = useMemo(() => laneWidth(measures), [measures]);
   const labels = useMemo(() => pitchLabels(midis, range), [midis, range]);
 
   let position: number;
   let bars;
   let newest;
-  if (lane) {
+  const selectedNote = edit ? order[edit.selected] : undefined;
+  if (edit) {
+    position = selectedNote?.startQuarter ?? 0;
+    bars = previewBars(order);
+  } else if (lane) {
     position = view.lane === lane && view.position !== undefined ? view.position : lane.fromQuarter;
     newest = lane.trace.at(-1);
     bars = laneBars(lane.targets, lane.judgements, {
@@ -107,27 +166,34 @@ export function PitchLane({
     position = sounding.length > 0 ? Math.min(...sounding.map((n) => n.startQuarter)) : 0;
     bars = previewBars(sounding);
   }
-  const span = laneWindow(position, mode, width);
-  const live = liveBarIndex(bars, newest);
-  const segments = lane ? traceSegments(lane.trace, span, range, position) : [];
+  // The selected note sits at the playhead in edit mode, also with reduced motion.
+  const span = laneWindow(position, edit ? 'scroll' : mode, width);
+  const live = edit ? -1 : liveBarIndex(bars, newest);
+  const shownLane = edit ? undefined : lane;
+  const segments = shownLane ? traceSegments(shownLane.trace, span, range, position) : [];
   const lines = barLines(measures, span);
   const playheadX = laneX(position, span);
   const showDot =
-    !!lane?.running &&
+    !!shownLane?.running &&
     newest !== undefined &&
     newest.midi !== null &&
     position - newest.quarter < DOT_MAX_LAG;
   // The cue shows only while a run is running (not paused, stopped, in the preview or a gap):
   // "Breathe next" during the beat before a breath, "Breathe" during the breath itself.
-  const cuePhase = running && !!lane?.running ? breathCuePhase(breaths, position) : undefined;
+  const cuePhase = running && !!shownLane?.running ? breathCuePhase(breaths, position) : undefined;
   const cue = cuePhase?.index ?? -1;
   const shownBreaths = breaths
     .map((point, index) => ({ point, index, end: breathTintEnd(point) }))
     .filter(({ point, end }) => end > span.from && point.fromQuarter < span.to);
 
   return (
-    <div className="pitch-lane-block">
-      <div className="pitch-lane">
+    <div
+      className="pitch-lane-block"
+      ref={blockRef}
+      tabIndex={edit ? -1 : undefined}
+      onKeyDown={edit?.onKeyDown}
+    >
+      <div className="pitch-lane" data-editing={edit ? 'true' : undefined}>
         <svg
           viewBox={`0 0 ${LANE_WIDTH} ${LANE_HEIGHT}`}
           width="100%"
@@ -181,6 +247,8 @@ export function PitchLane({
                 className="pitch-lane__bar"
                 data-status={bar.status}
                 data-live={i === live ? 'true' : undefined}
+                data-selected={edit && i === edit.selected ? 'true' : undefined}
+                onPointerDown={edit ? () => edit.onSelect(i) : undefined}
                 x={x}
                 y={laneY(bar.midi, range) - BAR_HEIGHT / 2}
                 width={laneX(bar.endQuarter, span) - x}
@@ -261,7 +329,21 @@ export function PitchLane({
             }}
           />
         )}
+        {onEditStart && (
+          <button
+            type="button"
+            ref={editButtonRef}
+            className="btn btn--secondary pitch-lane__edit"
+            aria-disabled={edit ? 'true' : undefined}
+            onClick={() => {
+              if (!edit) onEditStart();
+            }}
+          >
+            Edit in lane
+          </button>
+        )}
       </div>
+      {edit && editBar}
       {children}
       <ul className="pitch-lane__legend">
         <li>

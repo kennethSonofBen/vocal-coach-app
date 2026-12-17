@@ -31,6 +31,16 @@ export interface ScorePickerProps {
   omrUrl?: string;
   /** Where recent scans are kept. Defaults to the browser's IndexedDB; `null` turns it off. */
   scanStore?: ScanStore | null;
+  /** Called each time a score is shown (VC-046), after `onClear`, with the bytes the editors
+   * edit and a save that works like the "Edit notes" dialog's: it replaces the scan's Recent
+   * scans entry, or applies the bytes to the opened file, keeping the current part and voice. */
+  onEditTarget?: (target: EditTarget) => void;
+}
+
+/** What the lane editor edits (VC-046): the loaded score's current bytes and how to save them. */
+export interface EditTarget {
+  bytes: Uint8Array;
+  save: (bytes: Uint8Array) => void;
 }
 
 const FALLBACK_HINT =
@@ -152,6 +162,7 @@ export function ScorePicker({
   onClear,
   omrUrl,
   scanStore = getBrowserScanStore(),
+  onEditTarget,
 }: ScorePickerProps) {
   /** The written score, used for the labels. */
   const [score, setScore] = useState<Score>();
@@ -182,6 +193,8 @@ export function ScorePicker({
   const detailsButton = useRef<HTMLButtonElement>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
   const revertButton = useRef<HTMLButtonElement>(null);
+  /** Saves lane edits with the latest render's entry, file, part and voice (VC-046). */
+  const laneSave = useRef<(bytes: Uint8Array) => void>(() => {});
   const listCount = useRef(0);
   const loadCount = useRef(0);
   const scanAbort = useRef<AbortController>(undefined);
@@ -292,6 +305,13 @@ export function ScorePicker({
     setEditing(undefined);
     if (update) setRecent(update.recent);
     onClear?.();
+    const targetBytes = fromScan ? entry?.bytes : opened?.bytes;
+    if (targetBytes) {
+      onEditTarget?.({
+        bytes: new Uint8Array(targetBytes),
+        save: (bytes) => laneSave.current(bytes),
+      });
+    }
     setError(undefined);
     setPartId(undefined);
     setVoice(undefined);
@@ -427,6 +447,13 @@ export function ScorePicker({
     if (scanEntry) saveEdited(bytes, kind);
     else void applyToFile(bytes);
   };
+
+  useEffect(() => {
+    laneSave.current = (bytes: Uint8Array) => {
+      if (scanEntry) saveEdited(bytes, 'notes');
+      else void applyToFile(bytes);
+    };
+  });
 
   /** "Discard edits": focus moves to "Edit details", since "Revert to scan" turns disabled. */
   const confirmRevert = () => {

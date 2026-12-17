@@ -29,6 +29,10 @@ export interface Note {
   lyrics: Lyric[];
   /** A breath mark or caesura follows the note (VC-039); set only when there is one. */
   breathAfter?: true;
+  /** The written note this one comes from (VC-046): the part's index in `<part-list>` order and
+   * the note's index among the part's listed notes (pitched, not rest, cue or grace, tie stops
+   * included, in document order), as VC-043's `PitchNote.index`. A tie chain's first note. */
+  fileRef?: { partIndex: number; noteIndex: number };
 }
 
 export interface Lyric {

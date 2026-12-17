@@ -180,8 +180,10 @@ function mergeMarks(all: (RepeatMarks | undefined)[]): RepeatMarks | undefined {
   return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
-function parsePart(part: Element): RawPart {
+function parsePart(part: Element, partIndex: number): RawPart {
   const notes: RawNote[] = [];
+  /** Listed notes so far (pitched, not rest, cue or grace; tie stops included), VC-046. */
+  let listed = 0;
   const measures: RawMeasure[] = [];
   const tempos: RawTempo[] = [];
   /** Open ties, keyed by voice and midi. */
@@ -251,6 +253,7 @@ function parsePart(part: Element): RawPart {
           }
           const pitch = firstChild(el, 'pitch');
           if (!pitch || firstChild(el, 'cue') || firstChild(el, 'rest')) break;
+          const noteIndex = listed++;
 
           const step = childText(pitch, 'step') ?? '';
           const octave = childNumber(pitch, 'octave');
@@ -281,6 +284,7 @@ function parsePart(part: Element): RawPart {
             staff: childNumber(el, 'staff') ?? 1,
             chord: isChord,
             lyrics: parseLyrics(el),
+            fileRef: { partIndex, noteIndex },
           };
           const stem = childText(el, 'stem');
           if (stem === 'up' || stem === 'down') note.stem = stem;
@@ -404,10 +408,10 @@ function readParts(doc: Document): {
   }
 
   const partElements = childElements(root, 'part');
-  const rawParts = scoreParts.map((sp) => {
+  const rawParts = scoreParts.map((sp, i) => {
     const id = sp.getAttribute('id') ?? '';
     const el = partElements.find((p) => p.getAttribute('id') === id);
-    return el ? parsePart(el) : { notes: [], measures: [], tempos: [] };
+    return el ? parsePart(el, i) : { notes: [], measures: [], tempos: [] };
   });
   return { root, scoreParts, rawParts };
 }
