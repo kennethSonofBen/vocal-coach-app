@@ -77,11 +77,11 @@ describe('VC-052 lyricLoans', () => {
       'part 1 voice 1 <- part 0 half 1, verse 3': 54,
       'part 1 voice 1 <- part 0 half 1, verse 4': 52,
       'part 1 voice 1 <- part 0 half 1, verse 5': 54,
-      'part 1 voice 2 <- part 0 half 1, verse 1': 16,
-      'part 1 voice 2 <- part 0 half 1, verse 2': 12,
-      'part 1 voice 2 <- part 0 half 1, verse 3': 13,
-      'part 1 voice 2 <- part 0 half 1, verse 4': 12,
-      'part 1 voice 2 <- part 0 half 1, verse 5': 13,
+      'part 1 voice 2 <- part 0 half 1, verse 1': 20,
+      'part 1 voice 2 <- part 0 half 1, verse 2': 16,
+      'part 1 voice 2 <- part 0 half 1, verse 3': 17,
+      'part 1 voice 2 <- part 0 half 1, verse 4': 16,
+      'part 1 voice 2 <- part 0 half 1, verse 5': 17,
     });
   });
 

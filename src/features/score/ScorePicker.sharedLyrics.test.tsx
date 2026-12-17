@@ -32,18 +32,18 @@ async function pick(
 }
 
 describe('VC-030 AC wiring: ScorePicker runs shareLyrics before the split', () => {
-  it('hymn fixture, Tenor: the first pass carries "Sing we now Peace earth" (verse 1)', async () => {
+  it('hymn fixture, Tenor: the first pass carries "Sing we now Peace on earth" (verse 1)', async () => {
     const { score, notes } = await pick(hymn, 'hymn-shared-lyrics.musicxml', 'Tenor');
     const firstPass = notes.filter((n) => score.measures[n.measureIndex].pass === 1);
     const texts = firstPass.flatMap((n) =>
       n.lyrics.filter((l) => l.verse === '1').map((l) => l.text),
     );
-    expect(texts.join(' ')).toBe('Sing we now Peace earth');
+    expect(texts.join(' ')).toBe('Sing we now Peace on earth');
   });
 
   it('satb-two-staves, Alto: the notes carry lyrics', async () => {
     const { notes } = await pick(satb, 'satb-two-staves.musicxml', 'Alto');
     const texts = notes.flatMap((n) => n.lyrics.map((l) => l.text));
-    expect(texts.join(' ')).toBe('Glo be to God on high now');
+    expect(texts.join(' ')).toBe('Glo ry be to God on high now');
   });
 });

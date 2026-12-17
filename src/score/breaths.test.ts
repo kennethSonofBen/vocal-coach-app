@@ -520,14 +520,14 @@ describe('E10: compound metre', () => {
 });
 
 describe('E11: existing fixtures', () => {
-  it('satb-two-staves Soprano → [], Alto → one rest 1–2 after Glo', () => {
+  it('satb-two-staves Soprano → [], Alto → one rest 1–2 after Glo ry', () => {
     const score = prepared(satb);
     expect(fixturePoints(score, 'Soprano').points).toEqual([]);
     const alto = fixturePoints(score, 'Alto');
     expect(alto.points.map((p) => [p.source, p.fromQuarter, p.toQuarter])).toEqual([
       ['rest', 1, 2],
     ]);
-    expect(alto.syllables[alto.points[0].afterSyllable].text).toBe('Glo');
+    expect(alto.syllables[alto.points[0].afterSyllable].text).toBe('Glo ry');
   });
 
   it('hymn-shared-lyrics (performed) Soprano → one phrase 7.5–8 after earth', () => {

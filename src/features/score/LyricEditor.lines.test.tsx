@@ -57,7 +57,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 const hint = () => dialog().querySelector('.lyric-editor__hint');
 const escape = () => fireEvent.keyDown(document.activeElement ?? dialog(), { key: 'Escape' });
 
-const TENOR_1 = ['Sing', 'we', 'now', 'Peace', 'earth'];
+const TENOR_1 = ['Sing', 'we', 'now', 'Peace on', 'earth'];
 
 describe('VC-052 LyricEditor: opens on the practised line', () => {
   it('Hark with Tenor practised: Part Tenor, app part names, no Voice select, A3 focused', async () => {
@@ -107,7 +107,7 @@ describe('VC-052 LyricEditor: borrowed syllables', () => {
     }
     expect(options('Verse')).toEqual(['1', '2']);
     pick('Verse', '2');
-    expect(placeholders()).toEqual(['Hear', 'the', 'bells', 'ring-', 'out']);
+    expect(placeholders()).toEqual(['Hear', 'the', 'bells', 'ringing', 'out']);
   });
 
   it('Hark Tenor: Bar 1, note 1, A3 shows Hark! borrowed from Alto', async () => {
@@ -216,7 +216,7 @@ describe('VC-052 LyricEditor: editing and saving lines', () => {
     fireEvent.click(button('Move later'));
     expect(values()).toEqual(['', 'One', 'Two', '', '']);
     // Placeholders stay on their slots; fields with a typed value show none.
-    expect(placeholders()).toEqual(['Sing', '', '', 'Peace', 'earth']);
+    expect(placeholders()).toEqual(['Sing', '', '', 'Peace on', 'earth']);
     expect(dialog().querySelector('.lyric-editor__from')).toHaveTextContent(
       'From Bar 1, note 2, G3',
     );

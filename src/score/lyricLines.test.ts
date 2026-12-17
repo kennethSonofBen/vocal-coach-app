@@ -127,11 +127,27 @@ describe('VC-052 readLyricLines: fields', () => {
 describe('VC-052 readLyricLines: borrowed syllables and verses', () => {
   it('hymn-shared Tenor borrows verses 1 and 2 from Alto', () => {
     const tenor = lineOf(readLyricLines(docOf(hymnXml)), 'Tenor');
-    expect(borrowed(tenor, '1')).toEqual(['Sing', 'we', 'now', 'Peace', 'earth']);
-    expect(borrowed(tenor, '2')).toEqual(['Hear', 'the', 'bells', 'ring-', 'out']);
+    expect(borrowed(tenor, '1')).toEqual(['Sing', 'we', 'now', 'Peace on', 'earth']);
+    expect(borrowed(tenor, '2')).toEqual(['Hear', 'the', 'bells', 'ringing', 'out']);
     expect(donors(tenor, '1')).toEqual(['Alto']);
     expect(donors(tenor, '2')).toEqual(['Alto']);
     expect(tenor.verses).toEqual(['1', '2']);
+  });
+
+  it('Hark Tenor verse 4: the joined "power," where "po-" was (VC-053)', async () => {
+    const tenor = lineOf(readLyricLines(await readHark()), 'Tenor');
+    const verse4 = borrowed(tenor, '4');
+    expect(verse4[34]).toBe('power,');
+    expect(verse4).not.toContain('po-');
+    expect(tenor.lyricCount).toBe(277);
+  });
+
+  it('Hark Bass verse 1: syllables in fields that had none; 20 more over five verses (VC-053)', async () => {
+    const bass = lineOf(readLyricLines(await readHark()), 'Bass');
+    const verse1 = borrowed(bass, '1');
+    expect([3, 17, 25, 53].map((i) => verse1[i])).toEqual(['ald', 'and', 'ners', 'in']);
+    // 257 before VC-053: four new borrowed syllables per verse.
+    expect(bass.lyricCount).toBe(277);
   });
 
   it('hymn-shared Soprano: own Peace, borrowed Sing we now on earth, C5 neither', () => {

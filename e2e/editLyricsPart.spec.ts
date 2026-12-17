@@ -94,9 +94,9 @@ test('hymn-shared, Tenor: the verse placeholders are the words the tracker shows
     dialog
       .getByRole('textbox')
       .evaluateAll((inputs) => inputs.map((i) => i.getAttribute('placeholder')));
-  expect(await placeholders()).toEqual(['Sing', 'we', 'now', 'Peace', 'earth']);
+  expect(await placeholders()).toEqual(['Sing', 'we', 'now', 'Peace on', 'earth']);
   await dialog.getByRole('combobox', { name: 'Verse', exact: true }).selectOption('2');
-  await expect.poll(placeholders).toEqual(['Hear', 'the', 'bells', 'ring-', 'out']);
+  await expect.poll(placeholders).toEqual(['Hear', 'the', 'bells', 'ringing', 'out']);
 });
 
 for (const viewport of [

@@ -470,12 +470,13 @@ describe('VC-030 on chord staves (amended to use staffHalves)', () => {
     expect(verse1(s)).toBe('The@1 her@2 ald@3.5');
     expect(verse1(a)).toBe('Hark!@0 The@1 her@2 ald@3.5');
     expect(verse1(t)).toBe('Hark!@0 The@1 her@2 ald@3.5');
-    expect(verse1(b)).toBe('Hark!@0 The@1 her@2');
+    expect(verse1(b)).toBe('Hark!@0 The@1 her@2 ald@3');
   });
 
   it('a note given to both halves gets a borrowed verse once', () => {
     // Upper staff: a VC-019 two-voice staff with words. Lower staff: a hymn staff whose single
-    // note at 6 goes to both halves; both halves borrow "w6" for it.
+    // note at 6 goes to both halves; both halves borrow "w6" for it, joined with "w7" (VC-053:
+    // the lower staff has no note at 7, so w7 joins the note sounding then).
     const words = (t: number) => [word(`w${t}`)];
     const top = part(
       [
@@ -487,10 +488,10 @@ describe('VC-030 on chord staves (amended to use staffHalves)', () => {
     const lowerStaff = [...base(), note(F4, '1', 6)].map((n) => ({ ...n, midi: n.midi - 24 }));
     const shared = shareLyrics(makeScore(top, part(lowerStaff, 'P2')));
     const single = shared.parts[1].notes.find((n) => n.startQuarter === 6);
-    expect(single?.lyrics).toEqual([word('w6')]);
+    expect(single?.lyrics).toEqual([word('w6 w7')]);
     const [, , tenor, bass] = splitVoiceParts(shared).parts;
-    expect(verse1(tenor, 7)).toBe('w0@0 w1@1 w2@2 w3@3 w4@4 w5@5 w6@6');
-    expect(verse1(bass, 7)).toBe('w0@0 w1@1 w2@2 w3@3 w4@4 w5@5 w6@6');
+    expect(verse1(tenor, 7)).toBe('w0@0 w1@1 w2@2 w3@3 w4@4 w5@5 w6 w7@6');
+    expect(verse1(bass, 7)).toBe('w0@0 w1@1 w2@2 w3@3 w4@4 w5@5 w6 w7@6');
   });
 
   it('a chord whose own words are on its second note keeps them and borrows the next verse', () => {
