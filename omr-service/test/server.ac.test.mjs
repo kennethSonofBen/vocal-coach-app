@@ -83,7 +83,10 @@ describe('no shell, and request data never reaches the command line', () => {
     expect(basename(inPath)).toBe('input.png');
     expect(dirname(dirname(inPath))).toBe(tempRoot);
     expect(outPath).toBe(join(dirname(inPath), 'out'));
-    expect(argv.join(' ')).not.toMatch(/passwd|evil|pwned|rm|\$\(/);
+    // The temp directory has a random name (e.g. "omr-ac-KUUrmF"), so leave it out of the check.
+    expect(argv.join(' ').replaceAll(dirname(inPath), '<tmp>')).not.toMatch(
+      /passwd|evil|pwned|rm|\$\(/,
+    );
     expect(Buffer.from(input, 'base64').equals(body)).toBe(true);
     expect(await leftovers()).toEqual([]);
   });
