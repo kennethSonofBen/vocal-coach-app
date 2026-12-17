@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 import { stubAnimationFrames } from './test/animationFrames.ts';
@@ -72,6 +72,9 @@ describe('App', () => {
 
   describe('with a (fake) browser microphone', () => {
     afterEach(() => {
+      // Unmount before unstubbing, so an effect that starts pitch analysis after the last
+      // assertion still finds the fake AudioContext (it flaked on CI otherwise).
+      cleanup();
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });

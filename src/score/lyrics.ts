@@ -24,10 +24,30 @@ export const LINE_MAX_CHARS = 24;
 
 export type SyllableState = 'sung' | 'current' | 'upcoming';
 
-/** The lyric sung on `note`: the verse of its measure's repeat pass, else its first lyric. */
+/** A lyric's verse number: its label when that is a positive integer, else 1. */
+function verseNumber(lyric: Lyric): number {
+  const n = Number(lyric.verse);
+  return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
+/**
+ * The lyric sung on `note` on its measure's repeat pass (VC-054): the lyric of that verse, else
+ * the one of the highest earlier verse (a refrain written once), else none (only later verses).
+ * On a tie the first lyric wins.
+ */
 function lyricFor(note: Note, measures: Measure[]): Lyric | undefined {
   const pass = measures[note.measureIndex]?.pass ?? 1;
-  return note.lyrics.find((l) => l.verse === String(pass)) ?? note.lyrics[0];
+  let best: Lyric | undefined;
+  let bestVerse = 0;
+  for (const l of note.lyrics) {
+    const v = verseNumber(l);
+    if (v === pass) return l;
+    if (v < pass && v > bestVerse) {
+      best = l;
+      bestVerse = v;
+    }
+  }
+  return best;
 }
 
 /** The syllables of `notes`, one per start time at most, sorted by start. */

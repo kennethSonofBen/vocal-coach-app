@@ -6,9 +6,16 @@ import hymnXml from '../../e2e/fixtures/hymn-shared-lyrics.musicxml?raw';
 import satbXml from '../../e2e/fixtures/satb-two-staves.musicxml?raw';
 import twoVoicesXml from '../../e2e/fixtures/two-voices.musicxml?raw';
 import twoPartsXml from './fixtures/two-parts.musicxml?raw';
+import { loadScoreFile } from './loadScoreFile.ts';
 import { lyricLines, lyricSyllables } from './lyrics.ts';
 import { parseMusicXml } from './parseMusicXml.ts';
-import { MIN_DONOR_SYLLABLES, SHARE_RATIO, shareLyrics } from './shareLyrics.ts';
+import {
+  joinSyllables,
+  lyricLoans,
+  MIN_DONOR_SYLLABLES,
+  SHARE_RATIO,
+  shareLyrics,
+} from './shareLyrics.ts';
 import { splitVoiceParts } from './splitVoices.ts';
 import type { Lyric, Measure, Note, Part, Score } from './types.ts';
 import { unrollScore } from './unroll.ts';
@@ -177,8 +184,8 @@ describe('VC-030 AC candidate order', () => {
   });
 
   it('the richer voice above lends, by its own words only', () => {
-    // Soprano holds long notes and borrows only the Alto's a0, a2 and a4; the Tenor still
-    // borrows from the Alto (own count 8 vs 0), so it gets all eight.
+    // Soprano holds long notes: the Alto's syllables under them join them (VC-053); the Tenor
+    // still borrows from the Alto (own count 8 vs 0), so it gets all eight.
     const s = makeScore([
       part('P1', [
         note('1', 0, 2),
@@ -189,7 +196,7 @@ describe('VC-030 AC candidate order', () => {
       part('P2', [...quarters('1', 8), ...quarters('2', 8)]),
     ]);
     const out = shareLyrics(s);
-    expect(t(out, 0, '1')).toBe('a0@0 a2@2 a4@4');
+    expect(t(out, 0, '1')).toBe('a0 a1@0 a2 a3@2 a4 a5 a6 a7@4');
     expect(t(out, 1, '1')).toBe('a0@0 a1@1 a2@2 a3@3 a4@4 a5@5 a6@6 a7@7');
   });
 
@@ -252,9 +259,9 @@ describe('VC-030 AC matching by onset', () => {
     expect(got(quarters('1', 8))).toEqual(words('d', 8).map((w, i) => `${w}@${i}`));
   });
 
-  it('a rest drops the syllable', () => {
+  it('a rest: the syllable joins the note before it (VC-053)', () => {
     const r = quarters('1', 8).filter((n) => n.startQuarter !== 1);
-    expect(got(r)).toEqual(['d0@0', 'd2@2', 'd3@3', 'd4@4', 'd5@5', 'd6@6', 'd7@7']);
+    expect(got(r)).toEqual(['d0 d1@0', 'd2@2', 'd3@3', 'd4@4', 'd5@5', 'd6@6', 'd7@7']);
   });
 
   it('a late entry inside the window gets the syllable', () => {
@@ -262,9 +269,9 @@ describe('VC-030 AC matching by onset', () => {
     expect(got(r)).toEqual(['d0@0.5', 'd1@1', 'd2@2', 'd3@3', 'd4@4', 'd5@5', 'd6@6', 'd7@7']);
   });
 
-  it('a (tied) note held through the window drops the syllable', () => {
+  it('a (tied) note held through the window: the syllable joins it (VC-053)', () => {
     const r = [note('1', 0, 2), ...quarters('1', 8).slice(2)];
-    expect(got(r)).toEqual(['d0@0', 'd2@2', 'd3@3', 'd4@4', 'd5@5', 'd6@6', 'd7@7']);
+    expect(got(r)).toEqual(['d0 d1@0', 'd2@2', 'd3@3', 'd4@4', 'd5@5', 'd6@6', 'd7@7']);
   });
 
   it('a melisma in the receiver: the extra notes get nothing', () => {
@@ -283,7 +290,8 @@ describe('VC-030 AC matching by onset', () => {
 
   it('the window ends at the bar line', () => {
     // Donor: d0..d3 in bar 1, nothing at 4 and 5, d6 at 6. Receiver rests at 3 and sings at 4.
-    // Without the bar-line bound, d3 would land on 4.
+    // Without the bar-line bound, d3 would land on 4; it joins the note sounding before the
+    // rest instead (VC-053).
     const donor = [
       ...quarters('2', 4, words('d', 4)),
       note('2', 4, 2),
@@ -292,7 +300,7 @@ describe('VC-030 AC matching by onset', () => {
     ];
     const receiver = [...quarters('1', 3), note('1', 4, 2), note('1', 6), note('1', 7)];
     const out = shareLyrics(makeScore([part('P1', [...receiver, ...donor])]));
-    expect(lyricsOf(out.parts[0], '1')).toEqual(['d0@0', 'd1@1', 'd2@2', 'd6@6', 'd7@7']);
+    expect(lyricsOf(out.parts[0], '1')).toEqual(['d0@0', 'd1@1', 'd2 d3@2', 'd6@6', 'd7@7']);
   });
 
   it('own words win per verse; a borrowed lyric is a copy appended after the own ones', () => {
@@ -393,17 +401,17 @@ describe('VC-030 hymn fixture', () => {
     expect(at(s, 'Soprano')).toBe(all);
     expect(at(s, 'Alto')).toBe(all);
     expect(at(s, 'Tenor')).toBe(
-      'Sing@0.5 we@1 now@2 Peace@4 earth@6 Hear@8.5 the@9 bells@10 ring@12 out@14',
+      'Sing@0.5 we@1 now@2 Peace on@4 earth@6 Hear@8.5 the@9 bells@10 ringing@12 out@14',
     );
     expect(at(s, 'Bass')).toBe(all);
   });
 
-  it('Soprano: "we" runs over the melisma; Tenor: "Peace" runs from 4 to 6', () => {
+  it('Soprano: "we" runs over the melisma; Tenor: "Peace on" runs from 4 to 6', () => {
     const s = performed(hymnXml);
     const we = syllablesOf(s, 'Soprano')[1];
     expect([we.startQuarter, we.endQuarter]).toEqual([1, 2]);
     const peace = syllablesOf(s, 'Tenor')[3];
-    expect([peace.text, peace.startQuarter, peace.endQuarter]).toEqual(['Peace', 4, 6]);
+    expect([peace.text, peace.startQuarter, peace.endQuarter]).toEqual(['Peace on', 4, 6]);
   });
 
   it('the Soprano keeps its own "Peace" and borrows verse 2 "ring" on the same note', () => {
@@ -421,7 +429,7 @@ describe('VC-030 hymn fixture', () => {
     const lines = lyricLines(syllables).map((line) =>
       line.words.map((w) => w.map((i) => syllables[i].text).join('')).join(' '),
     );
-    expect(lines).toEqual(['Sing we now Peace earth', 'Hear the bells ring out']);
+    expect(lines).toEqual(['Sing we now Peace on', 'earth Hear the bells', 'ringing out']);
   });
 });
 
@@ -433,7 +441,7 @@ describe('VC-030 other fixtures', () => {
       syllablesOf(shared, name)
         .map((y) => y.text)
         .join(' ');
-    expect(texts('Alto')).toBe('Glo be to God on high now');
+    expect(texts('Alto')).toBe('Glo ry be to God on high now');
     expect(texts('Bass')).toBe('Glo ry be to God on high now');
     for (const i of [0, 2]) {
       expect(shared.parts[i].notes).toHaveLength(plain.parts[i].notes.length);
@@ -450,5 +458,253 @@ describe('VC-030 other fixtures', () => {
   ])('%s comes back unchanged', (_, xml) => {
     const s = parse(xml);
     expect(shareLyrics(s)).toBe(s);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// VC-053: borrowed lyrics never drop a word (docs/specs/VC-053.md)
+
+const syl = (text: string, syllabic?: Lyric['syllabic']): Lyric =>
+  syllabic === undefined ? { verse: '1', text } : { verse: '1', text, syllabic };
+
+describe('VC-053 joinSyllables', () => {
+  it.each([
+    // [syllables, text, syllabic]
+    [[syl('for'), syl('a')], 'for a', 'single'],
+    [[syl('glo', 'begin'), syl('ry', 'end')], 'glory', 'single'],
+    [[syl('glo', 'begin'), syl('ri', 'middle')], 'glori', 'begin'],
+    [[syl('ri', 'middle'), syl('a', 'end')], 'ria', 'end'],
+    [[syl('ri', 'middle'), syl('ous', 'middle')], 'rious', 'middle'],
+    [
+      [syl('Hal'), syl('le', 'begin'), syl('lu', 'middle'), syl('jah', 'end')],
+      'Hal lelujah',
+      'single',
+    ],
+  ] as const)('%j → %s (%s)', (lyrics, text, syllabic) => {
+    expect(joinSyllables([...lyrics])).toEqual({ verse: '1', text, syllabic });
+  });
+
+  it('a single syllable is copied exactly, with syllabic only when it has one', () => {
+    const one = syl('Hal');
+    expect(joinSyllables([one])).toEqual({ verse: '1', text: 'Hal' });
+    expect(joinSyllables([one])).not.toHaveProperty('syllabic');
+    expect(joinSyllables([one])).not.toBe(one);
+    expect(joinSyllables([syl('x', 'begin')])).toEqual(syl('x', 'begin'));
+  });
+});
+
+describe('VC-053 worked examples', () => {
+  /** Donor (voice 2): d0 and d1 on eighths at 0 and 0.5, then d2..d8 on quarters 1-7. */
+  const eighthsThenQuarters = () => [
+    note('2', 0, 0.5, [v1('d0')]),
+    note('2', 0.5, 0.5, [v1('d1')]),
+    ...Array.from({ length: 7 }, (_, i) => note('2', i + 1, 1, [v1(`d${i + 2}`)])),
+  ];
+  /** Receiver (voice 1) quarters 0-7, donor (voice 2) `head` then quarters w3..w7 with words. */
+  const rich = (head: Note[], from = 3) =>
+    makeScore([
+      part('P1', [
+        ...quarters('1', 8),
+        ...head,
+        ...Array.from({ length: 8 - from }, (_, i) => note('2', from + i, 1, [v1(`w${from + i}`)])),
+      ]),
+    ]);
+  const receiverLyrics = (out: Score) =>
+    out.parts[0].notes.filter((n) => n.voice === '1').flatMap((n) => n.lyrics);
+  const trackerWords = (out: Score) => {
+    const p = splitVoiceParts(out).parts[0];
+    const syllables = lyricSyllables(p.notes, out.measures);
+    return lyricLines(syllables).flatMap((line) =>
+      line.words.map((w) => w.map((i) => syllables[i].text).join('')),
+    );
+  };
+
+  it('crib for a bed: "for" and "a" on two eighths join the receiver note at 1', () => {
+    const out = shareLyrics(
+      rich([
+        note('2', 0, 1, [v1('crib')]),
+        note('2', 1, 0.5, [v1('for')]),
+        note('2', 1.5, 0.5, [v1('a')]),
+        note('2', 2, 1, [v1('bed')]),
+      ]),
+    );
+    expect(lyricsOf(out.parts[0], '1')).toEqual([
+      'crib@0',
+      'for a@1',
+      'bed@2',
+      'w3@3',
+      'w4@4',
+      'w5@5',
+      'w6@6',
+      'w7@7',
+    ]);
+    expect(receiverLyrics(out)[1]).toEqual(v1('for a'));
+  });
+
+  it('glory: glo- and -ry on eighths join one quarter; the tracker reads "glory to"', () => {
+    const out = shareLyrics(
+      rich(
+        [
+          note('2', 0, 0.5, [v1('glo', 'begin')]),
+          note('2', 0.5, 0.5, [v1('ry', 'end')]),
+          note('2', 1, 1, [v1('to')]),
+        ],
+        2,
+      ),
+    );
+    expect(lyricsOf(out.parts[0], '1').slice(0, 2)).toEqual(['glory@0', 'to@1']);
+    expect(receiverLyrics(out)[0]).toEqual(v1('glory', 'single'));
+    expect(trackerWords(out).slice(0, 2)).toEqual(['glory', 'to']);
+  });
+
+  it('gloria: glo- ri- join as "glori-" (begin), "a" (end) follows; one word "gloria"', () => {
+    const out = shareLyrics(
+      rich(
+        [
+          note('2', 0, 0.5, [v1('glo', 'begin')]),
+          note('2', 0.5, 0.5, [v1('ri', 'middle')]),
+          note('2', 1, 1, [v1('a', 'end')]),
+        ],
+        2,
+      ),
+    );
+    expect(receiverLyrics(out).slice(0, 2)).toEqual([v1('glori', 'begin'), v1('a', 'end')]);
+    expect(trackerWords(out)[0]).toBe('gloria');
+  });
+
+  it('before the first note: the syllable joins the first note, ahead of its own', () => {
+    const r = quarters('1', 8).slice(1);
+    expect(lyricsOf(shareLyrics(withDonor(r)).parts[0], '1')).toEqual([
+      'd0 d1@1',
+      'd2@2',
+      'd3@3',
+      'd4@4',
+      'd5@5',
+      'd6@6',
+      'd7@7',
+    ]);
+  });
+
+  it('a receiver chord: its first note gets both syllables, the second nothing', () => {
+    const chord = note('1', 0, 1, [], { chord: true, midi: HIGH + 4 });
+    const donor = eighthsThenQuarters();
+    const out = shareLyrics(makeScore([part('P1', [...quarters('1', 8), chord, ...donor])]));
+    expect(out.parts[0].notes[0].lyrics).toEqual([v1('d0 d1')]);
+    expect(out.parts[0].notes[8].lyrics).toEqual([]);
+  });
+
+  it('own words win over joined syllables; an own lyric of another verse only does not', () => {
+    const donor = eighthsThenQuarters();
+    const withOwn = (own: Lyric) =>
+      shareLyrics(
+        makeScore([part('P1', [note('1', 0, 1, [own]), ...quarters('1', 8).slice(1), ...donor])]),
+      ).parts[0].notes;
+    const sameVerse = withOwn(v1('own'));
+    expect(sameVerse[0].lyrics).toEqual([v1('own')]);
+    expect(sameVerse[1].lyrics).toEqual([v1('d2')]);
+    const otherVerse = withOwn(v2('own'));
+    expect(otherVerse[0].lyrics).toEqual([v2('own'), v1('d0 d1')]);
+  });
+
+  it('a rest of any length: its syllables join the note before it, across the bar line', () => {
+    const r = [...quarters('1', 2), note('1', 6), note('1', 7)];
+    expect(lyricsOf(shareLyrics(withDonor(r)).parts[0], '1')).toEqual([
+      'd0@0',
+      'd1 d2 d3 d4 d5@1',
+      'd6@6',
+      'd7@7',
+    ]);
+  });
+
+  it('lyricLoans: one loan per target and verse, in the order of their first syllable', () => {
+    const r = quarters('1', 8)
+      .slice(1)
+      .filter((n) => n.startQuarter !== 4);
+    const loans = lyricLoans(withDonor(r));
+    expect(loans.map((l) => `${l.lyric.text}@${l.target.startQuarter}`)).toEqual([
+      'd0 d1@1',
+      'd2@2',
+      'd3 d4@3',
+      'd5@5',
+      'd6@6',
+      'd7@7',
+    ]);
+  });
+});
+
+// The app's tsconfig has no Node types; Vitest runs in Node (from the project root), so load
+// node:fs untyped.
+const NODE_FS = 'node:fs';
+const loadHark = async () => {
+  const fs = (await import(/* @vite-ignore */ NODE_FS)) as {
+    readFileSync: (path: string) => Uint8Array;
+  };
+  const bytes = fs.readFileSync('e2e/fixtures/hark-herald-scan.mxl');
+  return loadScoreFile(new File([bytes as BlobPart], 'hark-herald-scan.mxl'));
+};
+
+/** Lines of the part's verse-`verse` syllables, joined with " / ". */
+const verseLines = (s: Score, name: string, verse = '1') => {
+  const p = s.parts.find((q) => q.name === name)!;
+  const notes = p.notes.map((n) => ({
+    ...n,
+    lyrics: n.lyrics.filter((l) => l.verse === verse).map((l) => ({ ...l, verse: '1' })),
+  }));
+  const syllables = lyricSyllables(notes, s.measures);
+  return lyricLines(syllables)
+    .map((line) => line.words.map((w) => w.map((i) => syllables[i].text).join('')).join(' '))
+    .join(' / ');
+};
+
+describe('VC-053 fixtures', () => {
+  it('Hark verse 1: Tenor unchanged, Bass now equals Tenor; Tenor verse 4 has "power,"', async () => {
+    const split = splitVoiceParts(shareLyrics(await loadHark()));
+    expect(verseLines(split, 'Tenor')).toBe(
+      'Hark! The herald angels / sing, ”G10ry / newborn King; Peace on / earth, and mercy mild, / ' +
+        'God and sinners / reconciled!” Joyful, all / ye nations rise, / Join the tri of the / ' +
+        'skies; With th’angelic / host proclaim, ”Christ / is born in Bethlehem!” / ' +
+        'Hark! herald angels / sing, ”Glory to / newborn King!”',
+    );
+    expect(verseLines(split, 'Bass')).toBe(verseLines(split, 'Tenor'));
+    expect(verseLines(split, 'Tenor', '4')).toContain('saving power, Ruined na');
+    const tenor = split.parts.find((p) => p.name === 'Tenor')!;
+    expect(
+      tenor.notes.filter((n) => n.lyrics.some((l) => l.verse === '4' && l.text === 'power,')),
+    ).toHaveLength(1);
+  });
+
+  it('Hark: one loan per target note and verse', async () => {
+    const loans = lyricLoans(await loadHark());
+    const keys = loans.map((l) => [l.target, l.lyric.verse] as const);
+    const seen = new Map<Note, Set<string>>();
+    for (const [target, verse] of keys) {
+      const verses = seen.get(target) ?? new Set();
+      expect(verses.has(verse)).toBe(false);
+      seen.set(target, verses.add(verse));
+    }
+  });
+
+  it('hymn-shared Tenor joins "Peace on" and "ringing"; Soprano, Alto and Bass unchanged', () => {
+    const s = performed(hymnXml);
+    expect(at(s, 'Tenor')).toBe(
+      'Sing@0.5 we@1 now@2 Peace on@4 earth@6 Hear@8.5 the@9 bells@10 ringing@12 out@14',
+    );
+    const all =
+      'Sing@0 we@1 now@2 Peace@4 on@5 earth@6 Hear@8 the@9 bells@10 ring@12 ing@13 out@14';
+    for (const name of ['Soprano', 'Alto', 'Bass']) expect(at(s, name)).toBe(all);
+  });
+
+  it('satb-two-staves: Alto "Glo ry be to God on high now" on its half note; Bass unchanged', () => {
+    const shared = splitVoiceParts(shareLyrics(parse(satbXml)));
+    const texts = (name: string) =>
+      syllablesOf(shared, name)
+        .map((y) => y.text)
+        .join(' ');
+    expect(texts('Alto')).toBe('Glo ry be to God on high now');
+    expect(texts('Bass')).toBe('Glo ry be to God on high now');
+    const alto = shared.parts.find((p) => p.name === 'Alto')!;
+    expect(alto.notes.find((n) => n.startQuarter === 0)?.lyrics).toEqual([
+      { verse: '1', text: 'Glo ry', syllabic: 'single' },
+    ]);
   });
 });

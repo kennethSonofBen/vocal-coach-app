@@ -62,6 +62,9 @@ export interface PlaybackControlsProps {
   /** Set while the practice region is full screen: the controls also render its top bar and
    * the read-only time, tempo and loop row, and focus Play. */
   fullScreen?: FullScreenInfo;
+  /** Edit mode in the lane (VC-046): when it turns true, a run stops as on Stop, and every
+   * control is disabled while it stays true. */
+  locked?: boolean;
 }
 
 export interface FullScreenInfo {
@@ -201,6 +204,7 @@ export function PlaybackControls({
   rangeRequest,
   onEnterFullScreen,
   fullScreen,
+  locked = false,
 }: PlaybackControlsProps) {
   const [status, setStatus] = useState<Status>('stopped');
   const [bar, setBar] = useState<string>();
@@ -235,6 +239,8 @@ export function PlaybackControls({
   const nextPassRef = useRef<() => void>(() => {});
   // Applies a range request with the current render's state and handlers; set each render.
   const applyRangeRef = useRef<(request: { from: string; to: string }) => void>(() => {});
+  // Stops a run (playing, paused or in a loop gap) as Stop does; set each render (VC-046).
+  const lockRef = useRef<() => void>(() => {});
   const playButtonRef = useRef<HTMLButtonElement>(null);
   // Set when a range request wants Play focused once the fields are re-enabled and re-rendered.
   const focusPlayRef = useRef(false);
@@ -379,6 +385,11 @@ export function PlaybackControls({
   useEffect(() => {
     if (rangeRequest) applyRangeRef.current(rangeRequest);
   }, [rangeRequest]);
+
+  // Locking (edit mode in the lane) stops any run first, exactly like Stop (VC-046).
+  useEffect(() => {
+    if (locked) lockRef.current();
+  }, [locked]);
 
   // After a range request has been applied and rendered (Play enabled again), Play gets focus.
   useEffect(() => {
@@ -534,6 +545,11 @@ export function PlaybackControls({
     onStop?.();
   };
 
+  lockRef.current = () => {
+    stopTone();
+    if (status !== 'stopped' || inGapRef.current) handleStop();
+  };
+
   applyRangeRef.current = ({ from, to }) => {
     if (status !== 'stopped' || inGapRef.current) handleStop();
     setFromBar(from);
@@ -581,7 +597,7 @@ export function PlaybackControls({
           ref={playButtonRef}
           className="btn btn--round btn--primary"
           onClick={handlePlayPause}
-          disabled={status === 'stopped' && !range.ok}
+          disabled={locked || (status === 'stopped' && !range.ok)}
         >
           {status === 'playing' ? <PauseIcon /> : <PlayIcon />}
           <span className="visually-hidden">{label}</span>
@@ -590,7 +606,7 @@ export function PlaybackControls({
           type="button"
           className="btn btn--round btn--secondary"
           onClick={handleStop}
-          disabled={status === 'stopped'}
+          disabled={locked || status === 'stopped'}
         >
           <StopIcon />
           <span className="visually-hidden">Stop</span>
@@ -602,6 +618,7 @@ export function PlaybackControls({
               type="button"
               className="btn btn--secondary transport__fullscreen"
               onClick={onEnterFullScreen}
+              disabled={locked}
             >
               Full screen
             </button>
@@ -647,7 +664,7 @@ export function PlaybackControls({
           type="button"
           className="btn btn--secondary"
           onClick={handleHearFirstNote}
-          disabled={status !== 'stopped' || first === undefined}
+          disabled={locked || status !== 'stopped' || first === undefined}
         >
           <SpeakerIcon />
           Hear first note
@@ -662,6 +679,7 @@ export function PlaybackControls({
             max={MAX_TEMPO_PERCENT}
             step={TEMPO_STEP_PERCENT}
             value={tempoPercent}
+            disabled={locked}
             onChange={(e) => handleTempo(Number(e.target.value))}
           />
         </label>
@@ -675,7 +693,7 @@ export function PlaybackControls({
             type="text"
             size={4}
             value={fromBar}
-            disabled={status !== 'stopped'}
+            disabled={locked || status !== 'stopped'}
             onChange={(e) => setFromBar(e.target.value)}
           />
         </label>{' '}
@@ -685,7 +703,7 @@ export function PlaybackControls({
             type="text"
             size={4}
             value={toBar}
-            disabled={status !== 'stopped'}
+            disabled={locked || status !== 'stopped'}
             onChange={(e) => setToBar(e.target.value)}
           />
         </label>{' '}
@@ -694,6 +712,7 @@ export function PlaybackControls({
             type="checkbox"
             className="switch__input"
             checked={loop}
+            disabled={locked}
             onChange={(e) => handleLoop(e.target.checked)}
           />{' '}
           Loop
@@ -721,7 +740,7 @@ export function PlaybackControls({
                   max={100}
                   step={VOLUME_STEP_PERCENT}
                   value={percent}
-                  disabled={mixOverride !== undefined}
+                  disabled={locked || mixOverride !== undefined}
                   onChange={(e) => handleVolume(track.id, Number(e.target.value))}
                 />
               </label>{' '}

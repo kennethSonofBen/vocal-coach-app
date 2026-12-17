@@ -16,6 +16,10 @@ import { splitVoiceParts } from '../../score/splitVoices.ts';
 import { unrollScore } from '../../score/unroll.ts';
 import { partVoices, voiceLabel } from '../../score/voices.ts';
 import { downloadFile } from './downloadFile.ts';
+import { LyricEditor } from './LyricEditor.tsx';
+import { PitchEditor } from './PitchEditor.tsx';
+import { RevertScanDialog } from './RevertScanDialog.tsx';
+import { ScoreDetailsEditor } from './ScoreDetailsEditor.tsx';
 
 export interface ScorePickerProps {
   /** Called when a part is selected (by the user, or automatically for a single-part score), and
@@ -27,6 +31,16 @@ export interface ScorePickerProps {
   omrUrl?: string;
   /** Where recent scans are kept. Defaults to the browser's IndexedDB; `null` turns it off. */
   scanStore?: ScanStore | null;
+  /** Called each time a score is shown (VC-046), after `onClear`, with the bytes the editors
+   * edit and a save that works like the "Edit notes" dialog's: it replaces the scan's Recent
+   * scans entry, or applies the bytes to the opened file, keeping the current part and voice. */
+  onEditTarget?: (target: EditTarget) => void;
+}
+
+/** What the lane editor edits (VC-046): the loaded score's current bytes and how to save them. */
+export interface EditTarget {
+  bytes: Uint8Array;
+  save: (bytes: Uint8Array) => void;
 }
 
 const FALLBACK_HINT =
@@ -36,6 +50,13 @@ const SCANNED_NOTICE =
   'Scanned score: notes, rhythms and lyrics may be wrong. Check them against the original.';
 const REUSED_NOTICE =
   'Opened your saved scan of this file. To scan it again, remove it from Recent scans.';
+const SAVED_NOTE = 'Your lyric changes are saved.';
+const DETAILS_SAVED_NOTE = 'Your part name and tempo changes are saved.';
+const NOTES_SAVED_NOTE = 'Your note changes are saved.';
+const REVERTED_NOTE = 'Reverted to the original scan.';
+const APPLIED_NOTE = 'Changes applied. Use Download score to keep the edited file.';
+const NOT_SAVED_NOTE =
+  'Your changes could not be saved in Recent scans. Use Download .mxl to keep them.';
 
 function errorMessage(error: unknown): string {
   return error instanceof ScoreParseError ? error.message : 'This file could not be opened.';
@@ -67,6 +88,32 @@ const SAVE_WAIT_MS = 500;
 interface Prepared {
   written: Score;
   unrolled: Score;
+}
+
+/** The Recent scans entry of the loaded scan: an edit replaces it, keeping the scan's bytes in
+ * `original` (VC-045). */
+type ScanEntry = Omit<SavedScan, 'savedAt'>;
+
+/** The part and voice to select again when an edited scan is shown. */
+interface Keep {
+  partId: string | undefined;
+  voice: string | undefined;
+}
+
+/** Which editor is open: lyrics (VC-041), part names and tempo (VC-044) or pitches (VC-043). */
+type EditorKind = 'lyrics' | 'details' | 'notes';
+
+/** Which dialog is open: an editor, or the "Revert to scan" confirmation (VC-045). */
+type OpenDialog = EditorKind | 'revert';
+
+/** The outcome of the last save: which editor saved, a revert, that saving failed, or an edit
+ * applied to an opened file (VC-048). */
+type SavedState = EditorKind | 'reverted' | 'failed' | 'applied';
+
+/** A score opened with "Open score": its name as picked and its current bytes (VC-048). */
+interface OpenedFile {
+  name: string;
+  bytes: ArrayBuffer;
 }
 
 /** A new Recent scans list to show; undefined `recent` means the list is empty. */
@@ -115,6 +162,7 @@ export function ScorePicker({
   onClear,
   omrUrl,
   scanStore = getBrowserScanStore(),
+  onEditTarget,
 }: ScorePickerProps) {
   /** The written score, used for the labels. */
   const [score, setScore] = useState<Score>();
@@ -127,12 +175,26 @@ export function ScorePicker({
   const [scanning, setScanning] = useState(false);
   /** True when the loaded score came from a scan. */
   const [scanned, setScanned] = useState(false);
-  /** The loaded scan result, offered as "Download .mxl". */
-  const [scannedFile, setScannedFile] = useState<File>();
+  /** The loaded file, offered as "Download .mxl" for a scan and "Download score" otherwise. */
+  const [currentFile, setCurrentFile] = useState<File>();
+  /** The opened file (name and current bytes), which the editors edit when no scan is loaded. */
+  const [openedFile, setOpenedFile] = useState<OpenedFile>();
   /** Saved scans, newest first; undefined when unavailable or empty. */
   const [recent, setRecent] = useState<SavedScanInfo[]>();
   /** True when the loaded score is a saved scan reused for the same source file. */
   const [reusedNotice, setReusedNotice] = useState(false);
+  /** The loaded scan's entry (id, name and current bytes), which "Edit lyrics" edits. */
+  const [scanEntry, setScanEntry] = useState<ScanEntry>();
+  /** The dialog that is open, if any. */
+  const [editing, setEditing] = useState<OpenDialog>();
+  /** The outcome of the last edit save, shown in the status slot. */
+  const [saved, setSaved] = useState<SavedState>();
+  const editButton = useRef<HTMLButtonElement>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const notesButton = useRef<HTMLButtonElement>(null);
+  const revertButton = useRef<HTMLButtonElement>(null);
+  /** Saves lane edits with the latest render's entry, file, part and voice (VC-046). */
+  const laneSave = useRef<(bytes: Uint8Array) => void>(() => {});
   const listCount = useRef(0);
   const loadCount = useRef(0);
   const scanAbort = useRef<AbortController>(undefined);
@@ -206,26 +268,62 @@ export function ScorePicker({
     });
   };
 
-  /** Shows a prepared score; every state change happens in this one synchronous batch. */
+  /**
+   * Shows a prepared score; every state change happens in this one synchronous batch. `keep`
+   * selects the given part and voice again (after a lyric save) where the new score has them.
+   */
   const show = (
     { written, unrolled }: Prepared,
     {
       scanned: fromScan,
       file,
+      entry,
       reused = false,
       update,
-    }: { scanned: boolean; file: File; reused?: boolean; update?: ListUpdate },
+      keep,
+      savedState,
+      opened,
+    }: {
+      scanned: boolean;
+      file: File;
+      entry?: ScanEntry;
+      opened?: OpenedFile;
+      reused?: boolean;
+      update?: ListUpdate;
+      keep?: Keep;
+      savedState?: SavedState;
+    },
   ) => {
     setScore(written);
     setPerformed(unrolled);
     setScanned(fromScan);
-    setScannedFile(fromScan ? file : undefined);
+    setCurrentFile(fromScan || opened ? file : undefined);
+    setScanEntry(fromScan ? entry : undefined);
+    setOpenedFile(fromScan ? undefined : opened);
     setReusedNotice(reused);
+    setSaved(savedState);
+    setEditing(undefined);
     if (update) setRecent(update.recent);
     onClear?.();
+    const targetBytes = fromScan ? entry?.bytes : opened?.bytes;
+    if (targetBytes) {
+      onEditTarget?.({
+        bytes: new Uint8Array(targetBytes),
+        save: (bytes) => laneSave.current(bytes),
+      });
+    }
     setError(undefined);
     setPartId(undefined);
     setVoice(undefined);
+    const kept = keep?.partId && written.parts.find((p) => p.id === keep.partId);
+    if (kept && kept.notes.length > 0) {
+      setPartId(kept.id);
+      const keptVoice = partVoices(kept).some((v) => v.voice === keep.voice)
+        ? keep.voice
+        : undefined;
+      selectVoice(unrolled, kept.id, keptVoice);
+      return;
+    }
     const withNotes = written.parts.filter((p) => p.notes.length > 0);
     if (withNotes.length === 1) select(unrolled, withNotes[0].id);
   };
@@ -254,20 +352,127 @@ export function ScorePicker({
       if (update) setRecent(update.recent);
       return;
     }
-    show(prepared, { scanned: true, file, reused, update });
+    show(prepared, { scanned: true, file, entry, reused, update });
   };
 
   /** Loads a saved scan like a fresh one, and marks it as just used. */
   const loadSaved = (saved: SavedScan, load: number, reused: boolean) =>
     openScanned(scanResultFile(saved.bytes, saved.name), load, saved, reused);
 
+  /**
+   * Saves `entry` in place of the loaded scan's Recent scans entry (save before show, as a scan),
+   * then shows it with the same part and voice selected. The status slot shows `state`, or the
+   * alert when the save failed.
+   */
+  const replaceEntry = async (entry: ScanEntry, state: Exclude<SavedState, 'failed'>) => {
+    const load = ++loadCount.current;
+    const file = scanResultFile(entry.bytes, entry.name);
+    const keep = { partId, voice };
+    let prepared: Prepared;
+    try {
+      prepared = await prepare(file);
+    } catch (e) {
+      if (load === loadCount.current) setError(errorMessage(e));
+      return;
+    }
+    if (load !== loadCount.current) return;
+    const update = await saveAndList(stamped(entry));
+    if (load !== loadCount.current) {
+      if (update) setRecent(update.recent);
+      return;
+    }
+    show(prepared, {
+      scanned: true,
+      file,
+      entry,
+      reused: reusedNotice,
+      update,
+      keep,
+      savedState: update ? state : 'failed',
+    });
+  };
+
+  /** Saves an edited scan; the first scan's bytes stay in `original` over later edits. */
+  const saveEdited = (bytes: Uint8Array, kind: EditorKind) => {
+    if (!scanEntry) return;
+    const { id, name, original = scanEntry.bytes } = scanEntry;
+    void replaceEntry({ id, name, bytes: bytes.slice().buffer, original }, kind);
+  };
+
+  /**
+   * Applies edited bytes to the opened file (VC-048): like `replaceEntry` without the store. The
+   * edited file keeps the opened name, and shows with the same part and voice selected.
+   */
+  const applyToFile = async (bytes: Uint8Array) => {
+    if (!openedFile) return;
+    const load = ++loadCount.current;
+    const opened = { name: openedFile.name, bytes: bytes.slice().buffer };
+    const file = new File([opened.bytes], opened.name);
+    const keep = { partId, voice };
+    let prepared: Prepared;
+    try {
+      prepared = await prepare(file);
+    } catch (e) {
+      if (load === loadCount.current) setError(errorMessage(e));
+      return;
+    }
+    if (load !== loadCount.current) return;
+    show(prepared, { scanned: false, file, opened, keep, savedState: 'applied' });
+  };
+
+  /** Puts the scan back as it was scanned: the entry is unedited again (no `original`). */
+  const revertToScan = () => {
+    if (!scanEntry?.original) return;
+    const { id, name, original } = scanEntry;
+    void replaceEntry({ id, name, bytes: original }, 'reverted');
+  };
+
+  /** Closes the dialog and returns focus to the button that opened it. */
+  const closeEditor = () => {
+    const opener =
+      editing === 'details'
+        ? detailsButton
+        : editing === 'notes'
+          ? notesButton
+          : editing === 'revert'
+            ? revertButton
+            : editButton;
+    setEditing(undefined);
+    opener.current?.focus();
+  };
+
+  const saveEditor = (bytes: Uint8Array) => {
+    const kind = editing === 'details' || editing === 'notes' ? editing : 'lyrics';
+    closeEditor();
+    if (scanEntry) saveEdited(bytes, kind);
+    else void applyToFile(bytes);
+  };
+
+  useEffect(() => {
+    laneSave.current = (bytes: Uint8Array) => {
+      if (scanEntry) saveEdited(bytes, 'notes');
+      else void applyToFile(bytes);
+    };
+  });
+
+  /** "Discard edits": focus moves to "Edit details", since "Revert to scan" turns disabled. */
+  const confirmRevert = () => {
+    setEditing(undefined);
+    detailsButton.current?.focus();
+    revertToScan();
+  };
+
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
     const load = ++loadCount.current;
+    setSaved(undefined);
     try {
+      const bytes = await file.arrayBuffer();
       const prepared = await prepare(file);
-      if (load === loadCount.current) show(prepared, { scanned: false, file });
+      if (load === loadCount.current) {
+        show(prepared, { scanned: false, file, opened: { name: file.name, bytes } });
+      }
     } catch (e) {
       if (load === loadCount.current) setError(errorMessage(e));
     }
@@ -282,6 +487,7 @@ export function ScorePicker({
     setScanning(true);
     // The status slot shows one thing at a time: a new scan replaces an old error.
     setError(undefined);
+    setSaved(undefined);
     const stem = stripExtension(file.name);
     // Without a store, nothing is awaited before the request (as before VC-020).
     let hash: string | undefined;
@@ -319,9 +525,10 @@ export function ScorePicker({
   const openSaved = async (id: string) => {
     if (!scanStore) return;
     const load = ++loadCount.current;
-    const saved = await scanStore.get(id).catch(() => undefined);
+    setSaved(undefined);
+    const entry = await scanStore.get(id).catch(() => undefined);
     if (load !== loadCount.current) return;
-    if (saved) await loadSaved(saved, load, false);
+    if (entry) await loadSaved(entry, load, false);
     else refreshRecent();
   };
 
@@ -344,6 +551,9 @@ export function ScorePicker({
 
   const selectedPart = score?.parts.find((p) => p.id === partId);
   const voices = selectedPart ? partVoices(selectedPart) : [];
+  /** The bytes the editors edit: the scan's entry, or the opened file. */
+  const editBytes = scanEntry?.bytes ?? openedFile?.bytes;
+  const editTitle = score?.title ?? scanEntry?.name ?? stripExtension(openedFile?.name ?? '');
 
   return (
     <section className="score-picker">
@@ -403,10 +613,26 @@ export function ScorePicker({
             </p>
             <div className="indeterminate" aria-hidden="true" />
           </div>
+        ) : error ? (
+          <p role="alert" className="alert score-picker__alert">
+            {error}
+          </p>
+        ) : saved === 'failed' ? (
+          <p role="alert" className="alert score-picker__alert">
+            {NOT_SAVED_NOTE}
+          </p>
         ) : (
-          error && (
-            <p role="alert" className="alert score-picker__alert">
-              {error}
+          saved !== undefined && (
+            <p role="status" className="banner banner--info">
+              {saved === 'details'
+                ? DETAILS_SAVED_NOTE
+                : saved === 'notes'
+                  ? NOTES_SAVED_NOTE
+                  : saved === 'reverted'
+                    ? REVERTED_NOTE
+                    : saved === 'applied'
+                      ? APPLIED_NOTE
+                      : SAVED_NOTE}
             </p>
           )
         )}
@@ -448,15 +674,57 @@ export function ScorePicker({
       )}
       {score && reusedNotice && <p className="banner banner--warning">{REUSED_NOTICE}</p>}
       {score && scanned && <p className="banner banner--warning">{SCANNED_NOTICE}</p>}
-      {score && scanned && scannedFile && (
-        <p>
+      {score && currentFile && (
+        <p className="score-picker__file-actions">
           <button
             type="button"
             className="btn btn--secondary"
-            onClick={() => downloadFile(scannedFile, scannedFile.name)}
+            onClick={() => downloadFile(currentFile, currentFile.name)}
           >
-            Download .mxl
-          </button>
+            {scanned ? 'Download .mxl' : 'Download score'}
+          </button>{' '}
+          {editBytes && (
+            <button
+              ref={editButton}
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setEditing('lyrics')}
+            >
+              Edit lyrics
+            </button>
+          )}{' '}
+          {editBytes && (
+            <button
+              ref={detailsButton}
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setEditing('details')}
+            >
+              Edit details
+            </button>
+          )}{' '}
+          {editBytes && (
+            <button
+              ref={notesButton}
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => setEditing('notes')}
+            >
+              Edit notes
+            </button>
+          )}{' '}
+          {/* Always shown with the editors and only disabled, so the row never changes (VC-045). */}
+          {scanEntry && (
+            <button
+              ref={revertButton}
+              type="button"
+              className="btn btn--secondary"
+              disabled={!scanEntry.original}
+              onClick={() => setEditing('revert')}
+            >
+              Revert to scan
+            </button>
+          )}
         </p>
       )}
       {score && (
@@ -514,6 +782,35 @@ export function ScorePicker({
             <p className="muted">Pick your part</p>
           )}
         </>
+      )}
+      {score && editing === 'details' && editBytes && (
+        <ScoreDetailsEditor
+          title={editTitle}
+          bytes={new Uint8Array(editBytes)}
+          onSave={saveEditor}
+          onClose={closeEditor}
+        />
+      )}
+      {score && editing === 'notes' && editBytes && (
+        <PitchEditor
+          title={editTitle}
+          bytes={new Uint8Array(editBytes)}
+          onSave={saveEditor}
+          onClose={closeEditor}
+        />
+      )}
+      {score && editing === 'revert' && scanEntry?.original && (
+        <RevertScanDialog onConfirm={confirmRevert} onCancel={closeEditor} />
+      )}
+      {score && editing === 'lyrics' && editBytes && (
+        <LyricEditor
+          title={editTitle}
+          bytes={new Uint8Array(editBytes)}
+          partId={partId}
+          voice={voice}
+          onSave={saveEditor}
+          onClose={closeEditor}
+        />
       )}
     </section>
   );

@@ -14,6 +14,8 @@ import {
   type LyricLine,
   type Syllable,
 } from './lyrics.ts';
+import { loadScoreFile } from './loadScoreFile.ts';
+import { shareLyrics } from './shareLyrics.ts';
 import twoPartsXml from './fixtures/two-parts.musicxml?raw';
 import { parseMusicXml } from './parseMusicXml.ts';
 import { splitVoiceParts } from './splitVoices.ts';
@@ -91,7 +93,7 @@ describe('lyricSyllables', () => {
   it.each([
     [1, 'one'],
     [2, 'two'],
-    [3, 'one'],
+    [3, 'two'],
     [undefined, 'one'],
   ])('verse per pass: pass %s sings "%s"', (pass, text) => {
     const lyrics: Lyric[] = [
@@ -99,6 +101,80 @@ describe('lyricSyllables', () => {
       { verse: '2', text: 'two' },
     ];
     expect(lyricSyllables([note(0, lyrics)], [measure(0, pass)])[0].text).toBe(text);
+  });
+
+  describe('VC-054: never a later verse', () => {
+    const text = (lyrics: Lyric[], pass?: number) =>
+      lyricSyllables([note(0, lyrics)], [measure(0, pass)])[0]?.text;
+
+    it('"tle": a note with only a verse 2 lyric gives no syllable on pass 1', () => {
+      expect(text([{ verse: '2', text: 'tle' }], 1)).toBeUndefined();
+      expect(text([{ verse: '2', text: 'tle' }])).toBeUndefined();
+      const notes = [
+        note(0, [{ verse: '1', text: 'Away' }]),
+        note(1, [{ verse: '2', text: 'tle' }]),
+        note(2, [{ verse: '1', text: 'in' }]),
+      ];
+      const syllables = lyricSyllables(notes, [measure(0, 1)]);
+      expect(syllables.map((s) => s.text)).toEqual(['Away', 'in']);
+      expect(lineTexts(lyricLines(syllables), syllables)).toEqual(['Away in']);
+    });
+
+    it('refrain: a verse 1 lyric still shows on pass 2; verse 2 wins over it there', () => {
+      expect(text([{ verse: '1', text: 'Glo' }], 2)).toBe('Glo');
+      expect(
+        text(
+          [
+            { verse: '1', text: 'one' },
+            { verse: '2', text: 'two' },
+          ],
+          2,
+        ),
+      ).toBe('two');
+    });
+
+    it('falls back to the highest earlier verse', () => {
+      const oneTwo: Lyric[] = [
+        { verse: '1', text: 'one' },
+        { verse: '2', text: 'two' },
+      ];
+      expect(text(oneTwo, 3)).toBe('two');
+      const oneThree: Lyric[] = [
+        { verse: '1', text: 'one' },
+        { verse: '3', text: 'three' },
+      ];
+      expect(text(oneThree, 2)).toBe('one');
+      expect(text(oneThree, 4)).toBe('three');
+      expect(text([...oneThree].reverse(), 4)).toBe('three');
+    });
+
+    it('a verse label that is not a positive integer counts as verse 1', () => {
+      for (const verse of ['', 'chorus', '0', '-2', '1.5']) {
+        expect(text([{ verse, text: 'x' }], 1)).toBe('x');
+        expect(text([{ verse, text: 'x' }], 3)).toBe('x');
+        expect(
+          text(
+            [
+              { verse, text: 'x' },
+              { verse: '2', text: 'two' },
+            ],
+            2,
+          ),
+        ).toBe('two');
+      }
+    });
+
+    it('a tie between two lyrics of the same verse: the first wins', () => {
+      expect(
+        text(
+          [
+            { verse: '1', text: 'a' },
+            { verse: '1', text: 'b' },
+          ],
+          1,
+        ),
+      ).toBe('a');
+    });
   });
 
   it('verse per pass across a repeat: each pass picks its own verse', () => {
@@ -303,5 +379,33 @@ describe('lyricView and viewState', () => {
 
   it('two frames inside one syllable give the same view', () => {
     expect(lyricView(lines, satb, 2.1)).toEqual(lyricView(lines, satb, 2.9));
+  });
+});
+
+// The app's tsconfig has no Node types; Vitest runs in Node (from the project root), so load
+// node:fs untyped.
+const NODE_FS = 'node:fs';
+const loadHark = async (): Promise<Score> => {
+  const fs = (await import(/* @vite-ignore */ NODE_FS)) as {
+    readFileSync: (path: string) => Uint8Array;
+  };
+  const bytes = fs.readFileSync('e2e/fixtures/hark-herald-scan.mxl');
+  const score = await loadScoreFile(new File([bytes as BlobPart], 'hark-herald-scan.mxl'));
+  return unrollScore(splitVoiceParts(shareLyrics(score)));
+};
+
+describe('VC-054: Hark fixture', () => {
+  it('Tenor line 2 has no verse 3 "Sun"; Alto has no verse 4 "wer,"', async () => {
+    const score = await loadHark();
+    const lines = (name: string) => {
+      const part = score.parts.find((p) => p.name === name)!;
+      const syllables = lyricSyllables(part.notes, score.measures);
+      return lineTexts(lyricLines(syllables), syllables);
+    };
+    const tenor = lines('Tenor');
+    expect(tenor[1]).toBe('sing, ”G10ry');
+    const alto = lines('Alto');
+    expect(alto).toContain('ye nations rise,');
+    expect(alto.join(' / ')).not.toContain('wer,');
   });
 });

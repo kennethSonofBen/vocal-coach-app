@@ -8,9 +8,14 @@ export interface SavedScan {
   savedAt: number;
   /** The scanned `.mxl` (or MusicXML) bytes. */
   bytes: ArrayBuffer;
+  /**
+   * The bytes as scanned, set only once the entry has been edited (VC-045); without it, `bytes`
+   * is the scan itself. "Revert to scan" puts these back.
+   */
+  original?: ArrayBuffer;
 }
 
-export type SavedScanInfo = Omit<SavedScan, 'bytes'>;
+export type SavedScanInfo = Omit<SavedScan, 'bytes' | 'original'>;
 
 export interface ScanStore {
   /** Entries newest `savedAt` first, without their bytes. */
@@ -22,6 +27,13 @@ export interface ScanStore {
 }
 
 const infoOf = ({ id, name, savedAt }: SavedScanInfo): SavedScanInfo => ({ id, name, savedAt });
+
+/** A copy of the entry with its own buffers; `original` is left out when it is absent. */
+const copyOf = ({ original, ...scan }: SavedScan): SavedScan => ({
+  ...scan,
+  bytes: scan.bytes.slice(0),
+  ...(original && { original: original.slice(0) }),
+});
 
 /** Sorts newest `savedAt` first (stable for equal times). */
 export function newestFirst<T extends SavedScanInfo>(infos: readonly T[]): T[] {
@@ -42,10 +54,10 @@ export function createMemoryScanStore(cap = 10): ScanStore {
     list: () => Promise.resolve(newestFirst([...entries.values()]).map(infoOf)),
     get: (id) => {
       const scan = entries.get(id);
-      return Promise.resolve(scan && { ...scan, bytes: scan.bytes.slice(0) });
+      return Promise.resolve(scan && copyOf(scan));
     },
     put: (scan) => {
-      entries.set(scan.id, { ...scan, bytes: scan.bytes.slice(0) });
+      entries.set(scan.id, copyOf(scan));
       for (const id of idsToDrop([...entries.values()], cap)) entries.delete(id);
       return Promise.resolve();
     },

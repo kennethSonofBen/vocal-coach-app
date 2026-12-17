@@ -560,6 +560,354 @@ input[type='checkbox'] {
   overflow: hidden;
 }
 
+/* "Download .mxl", "Edit lyrics", "Edit details", "Edit notes" and "Revert to scan" share one
+   row, wrapping at narrow widths (VC-041, VC-044, VC-043, VC-045). */
+.score-picker__file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* On narrow screens the row is a two-column grid, so Download .mxl and Edit lyrics always share
+   the first line, whatever the font's widths (flex wrapping depended on the system font). */
+@media (max-width: 719.98px) {
+  .score-picker__file-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A modal dialog laid over the page (fixed), so opening or closing it moves nothing; its
+   content scrolls inside (VC-041). The grid row is capped to the viewport, so the dialog's
+   max-height holds and its body scrolls on short screens (VC-049). */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  grid-template-rows: minmax(0, 100%);
+  place-items: center;
+  padding: 16px;
+  background: rgb(5 7 15 / 0.72);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(760px, 100%);
+  max-height: 100%;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.dialog__title {
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* VC-049: on short screens (landscape phones), less padding leaves more room for the body. */
+@media (max-height: 500px) {
+  .dialog-backdrop {
+    padding: 8px;
+  }
+
+  .dialog {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+}
+
+/* VC-045: the short confirm dialog of "Revert to scan". */
+.revert-dialog {
+  width: min(480px, 100%);
+}
+
+.revert-dialog__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* VC-050: like Edit notes (VC-043), a fixed height capped to the screen by the backdrop row,
+   and the Voice slot is always laid out (hidden for one-voice parts), so changing the Part,
+   Voice or Verse only changes what scrolls in the body; the move bar and footer never move. */
+.dialog.lyric-editor {
+  height: min(640px, 100%);
+}
+
+.lyric-editor__selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.lyric-editor__selects label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+/* VC-050: Voice and Verse list digits; tabular figures give every digit the same width, so a
+   select's width doesn't change with its options ("1" vs "1"-"5") in fonts with proportional
+   digits. */
+.lyric-editor__selects select {
+  font-variant-numeric: tabular-nums;
+}
+
+.lyric-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+}
+
+.lyric-field {
+  display: grid;
+  gap: 2px;
+}
+
+.lyric-field__pitch {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* VC-052: 8ch of content box beside the 24 px padding and 2 px border; longer values scroll. */
+.lyric-field input[type='text'] {
+  width: calc(8ch + 26px);
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+/* VC-052: a syllable borrowed from another voice is a grey placeholder (about 7:1 on the
+   input), and its field has a dashed border; the border width is unchanged, so nothing moves. */
+.lyric-field__input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+  font-style: italic;
+}
+
+.lyric-field--borrowed .lyric-field__input {
+  border-style: dashed;
+}
+
+/* VC-052: the borrowed-syllables hint sits in the scrolling body, so it moves no control. */
+.lyric-editor__hint {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+/* VC-042: the move bar. The line is always one line high; the buttons sit on their own line. */
+.lyric-editor__move {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lyric-editor__from {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lyric-editor__move-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* An outline, so the selected field keeps its size. */
+.lyric-field--selected .lyric-field__input {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* VC-044: the details editor. Each "Listed as" line is one line high, so typing never moves
+   the fields; an invalid BPM gets an outline, so the field keeps its size. */
+.details-editor__group {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  min-width: 0;
+}
+
+.details-editor__field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.details-editor__field label {
+  font-weight: 600;
+}
+
+.details-editor__name {
+  width: 100%;
+  max-width: 32ch;
+  min-width: 0;
+}
+
+.details-editor__bpm {
+  width: 10ch;
+  min-width: 0;
+}
+
+.details-editor__listed {
+  /* No min-content width from the text, so a long name can't widen the dialog. */
+  contain: inline-size;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.details-editor__hint {
+  margin: 0;
+}
+
+.details-editor__bpm[aria-invalid='true'] {
+  outline: 2px solid var(--miss);
+  outline-offset: 1px;
+}
+
+/* VC-043: the notes editor. The nav wraps; each row is two lines below 560 px (label and
+   "was", then the selects) and one line from 560 px. "was" has a fixed width and is always
+   rendered, so nothing in a row moves when it appears. The dialog has a fixed height (capped
+   to the screen by the backdrop row), so changing the bar or part only changes what scrolls
+   in the body; the nav and the footer never move. */
+.dialog.pitch-editor {
+  height: min(640px, 100%);
+}
+
+.pitch-editor__nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.pitch-editor__nav label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.pitch-editor__nav select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pitch-editor__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pitch-editor__hint {
+  margin: 0;
+}
+
+.pitch-editor__voice {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pitch-editor__voice-heading {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pitch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9ch;
+  grid-template-areas:
+    'label was'
+    'pick pick';
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.pitch-row__label {
+  grid-area: label;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pitch-row__selects,
+.pitch-row__tied {
+  grid-area: pick;
+  min-width: 0;
+}
+
+.pitch-row__selects {
+  display: flex;
+  gap: 8px;
+}
+
+.pitch-row__tied {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+.pitch-row__was {
+  grid-area: was;
+  width: 9ch;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+@media (min-width: 560px) {
+  .pitch-row {
+    grid-template-columns: 16ch minmax(0, 1fr) 9ch;
+    grid-template-areas: 'label pick was';
+  }
+}
+
+.pitch-editor__count {
+  flex: none;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .hero {
   display: grid;
   gap: 8px;
@@ -1194,6 +1542,140 @@ input[type='checkbox'] {
   height: 3px;
   border-radius: 2px;
   background: var(--pitch);
+}
+
+/* VC-046: editing in the lane. "Edit in lane" is laid over the lane's top-right corner, so it
+   takes no space. The edit bar is an overlay under the lane: a zero-height anchor after the
+   lane, with the bar absolutely positioned in it, opaque and above the lyrics, legend and
+   Advice card, so nothing under it moves. Its info lines never wrap and its buttons have fixed
+   heights, so its own height doesn't change with its text. */
+.pitch-lane__edit {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  /* 44 px, not the spec's 32 px: every target is at least 44 px tall (VC-021's design test). */
+  min-height: var(--target);
+  height: var(--target);
+  padding: 4px 12px;
+  white-space: nowrap;
+  background: var(--surface);
+  z-index: 1;
+}
+
+/* Hidden while a run plays (VC-046 amendment): out of the Tab order and the accessibility tree,
+   and nothing moves. */
+.pitch-lane__edit[data-hidden='true'] {
+  visibility: hidden;
+}
+
+.practice[data-fullscreen] .pitch-lane__edit {
+  display: none;
+}
+
+.pitch-lane-block:focus {
+  outline: none;
+}
+
+.pitch-lane__bar[data-selected='true'] {
+  stroke: var(--text);
+  stroke-width: 3px;
+}
+
+.pitch-lane[data-editing='true'] .pitch-lane__bar {
+  cursor: pointer;
+}
+
+.lane-edit-anchor {
+  position: relative;
+  height: 0;
+}
+
+.lane-edit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  text-align: left;
+}
+
+.lane-edit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lane-edit__info {
+  display: grid;
+  min-width: 0;
+}
+
+.lane-edit__info p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.5;
+}
+
+.lane-edit__note {
+  font-weight: 600;
+}
+
+.lane-edit__note[data-error='true'] {
+  color: var(--miss);
+}
+
+.lane-edit__count {
+  color: var(--text-muted);
+}
+
+.lane-edit__moves {
+  display: flex;
+  gap: 8px;
+}
+
+.lane-edit__move {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  flex: none;
+}
+
+.lane-edit__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 8px;
+}
+
+.lane-edit__actions .btn {
+  height: 44px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.lane-edit [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (min-width: 560px) {
+  .lane-edit {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .lane-edit__actions {
+    grid-column: 1 / -1;
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* Lyrics (VC-027): the shown line and the next, under the lane. Fixed height and no wrapping,

@@ -6,7 +6,9 @@ import { buildTempoMap } from './audio/tempoMap.ts';
 import { HitSoFar } from './features/fullscreen/HitSoFar.tsx';
 import { useFullScreen } from './features/fullscreen/useFullScreen.ts';
 import { LatencyCalibration } from './features/calibration/LatencyCalibration.tsx';
+import { LaneEditBar } from './features/lane/LaneEditBar.tsx';
 import { PitchLane } from './features/lane/PitchLane.tsx';
+import { useLaneEdit } from './features/lane/useLaneEdit.ts';
 import { Lyrics } from './features/lyrics/Lyrics.tsx';
 import { MicrophonePanel } from './features/microphone/MicrophonePanel.tsx';
 import { useMicrophone } from './features/microphone/useMicrophone.ts';
@@ -19,7 +21,7 @@ import {
   PROGRESSION_STAGES,
 } from './features/progression/progression.ts';
 import { ProgressionPanel } from './features/progression/ProgressionPanel.tsx';
-import { ScorePicker } from './features/score/ScorePicker.tsx';
+import { ScorePicker, type EditTarget } from './features/score/ScorePicker.tsx';
 import { loadLatencyOffset, saveLatencyOffset } from './features/scoring/latencyStorage.ts';
 import { AdvicePanel } from './features/scoring/AdvicePanel.tsx';
 import { createScoringController } from './features/scoring/scoringController.ts';
@@ -69,6 +71,8 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   const [progress, setProgress] = useState(initialProgress);
   // The run summary's "Loop bar(s) …" request for the transport (VC-023); a new object per click.
   const [loopRequest, setLoopRequest] = useState<{ from: string; to: string }>();
+  // What "Edit in lane" edits and saves: the loaded score's bytes (VC-046).
+  const [editTarget, setEditTarget] = useState<EditTarget>();
 
   // One scoring controller for the app's lifetime. The user offset and the run-end handler are
   // read when used (like refs), so changing them needs no new controller.
@@ -113,6 +117,8 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   /** A new score, part or voice (or none): a pending run is finished first, so its result
    * cannot advance the new selection, then the stage starts over. */
   const changeSelection = (next: ScoreSelection | undefined) => {
+    // Edits in the lane belong to the old selection: discarded (VC-046).
+    laneEdit.stop();
     scoring.flush();
     scoring.clearLane();
     // The old run's strip and loop request don't belong to the new selection (VC-023).
@@ -166,13 +172,14 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
   // The notes drawn, scored and played as the guide voice: each breath taken from a note is a
   // real gap (VC-039 fix). Lyrics and the breaths themselves come from the written notes.
   const sungNotes = useMemo(() => breathNotes(laneNotes, breaths), [laneNotes, breaths]);
+  const laneEdit = useLaneEdit(editTarget, sungNotes);
   const partChip =
     selectedPart &&
     `${selectedPart.name}${selection?.voice !== undefined ? `, voice ${selection.voice}` : ''}`;
   const lane = selection && selectedPart && (
     <PitchLane
       controller={scoring}
-      notes={sungNotes}
+      notes={laneEdit.drawn}
       measures={selection.score.measures}
       partLabel={
         selection.voice !== undefined
@@ -181,6 +188,36 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
       }
       getContextTime={getContextTime}
       breaths={breaths}
+      onEditStart={laneEdit.start}
+      edit={
+        laneEdit.active
+          ? {
+              selected: laneEdit.selected,
+              onSelect: laneEdit.select,
+              low: laneEdit.low,
+              high: laneEdit.high,
+              onKeyDown: laneEdit.onKeyDown,
+            }
+          : undefined
+      }
+      editBar={
+        <LaneEditBar
+          info={laneEdit.info}
+          count={laneEdit.count}
+          error={laneEdit.error}
+          canPrevious={laneEdit.canPrevious}
+          canNext={laneEdit.canNext}
+          canUp={laneEdit.canUp}
+          canDown={laneEdit.canDown}
+          canSave={laneEdit.canSave}
+          onPrevious={laneEdit.previous}
+          onNext={laneEdit.next}
+          onUp={() => laneEdit.move(1)}
+          onDown={() => laneEdit.move(-1)}
+          onSave={laneEdit.save}
+          onStop={laneEdit.stop}
+        />
+      }
     >
       {syllables.length > 0 && (
         <Lyrics
@@ -212,7 +249,11 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
       <main className="app-main">
         <ScorePicker
           onSelect={(score, partId, voice) => changeSelection({ score, partId, voice })}
-          onClear={() => changeSelection(undefined)}
+          onClear={() => {
+            setEditTarget(undefined);
+            changeSelection(undefined);
+          }}
+          onEditTarget={setEditTarget}
           omrUrl={import.meta.env.VITE_OMR_URL}
         />
         {(micOn || selection) && (
@@ -296,6 +337,7 @@ function App({ createAudioContext = createBrowserAudioContext, onRunResult }: Ap
                 mixOverride={mixOverride}
                 rangeRequest={loopRequest}
                 onEnterFullScreen={fullScreen.enter}
+                locked={laneEdit.active}
                 fullScreen={
                   isFullScreen
                     ? {
