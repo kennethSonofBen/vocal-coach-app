@@ -6,17 +6,20 @@ import { expect, test, type Page } from '@playwright/test';
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 const PNG = 'e2e/fixtures/tiny-page.png';
 const MXL = 'e2e/fixtures/two-parts.mxl';
+const HARK = 'e2e/fixtures/hark-herald-scan.mxl';
+const HARK_TITLE = 'Hark! The Herald Angels Sing';
 const JA = 'Bar 1, note 3, G5';
 
-async function scanTinyPage(page: Page) {
+async function scanTinyPage(page: Page, result = MXL, title = 'Two Parts') {
   await page.route('http://omr.invalid/convert', (route) =>
-    route.fulfill({ status: 200, headers: CORS, path: MXL }),
+    route.fulfill({ status: 200, headers: CORS, path: result }),
   );
   await page.getByLabel('Scan sheet music').setInputFiles(PNG);
-  await expect(page.getByRole('heading', { name: 'Two Parts' })).toBeVisible({ timeout: 5000 });
+  await expect(page.getByRole('heading', { name: title })).toBeVisible({ timeout: 5000 });
 }
 
-const editor = (page: Page) => page.getByRole('dialog', { name: 'Edit lyrics: Two Parts' });
+const editor = (page: Page, title = 'Two Parts') =>
+  page.getByRole('dialog', { name: `Edit lyrics: ${title}` });
 
 test('an edited lyric is saved to Recent scans, survives a reload and is downloaded', async ({
   page,
@@ -154,3 +157,103 @@ test('Move later shifts the syllables from C5, keeps the move bar in place, and 
   await page.getByRole('button', { name: 'Edit lyrics' }).click();
   await expect(page.getByRole('textbox', { name: 'Bar 2, note 1, F♯4' })).toHaveValue('ja');
 });
+
+// VC-050: the dialog has a fixed height and the Voice slot is always laid out, so changing the
+// Part, Voice or Verse moves none of the dialog's controls.
+const STABLE_VIEWPORTS = [
+  { width: 320, height: 640, dialogHeight: 608 },
+  { width: 375, height: 667, dialogHeight: 635 },
+  { width: 844, height: 390, dialogHeight: 374 },
+  { width: 1280, height: 800, dialogHeight: 640 },
+];
+
+/** The boxes of the dialog and its controls; `withVoice` adds the Voice select. */
+async function dialogBoxes(page: Page, title: string, withVoice: boolean) {
+  const dialog = editor(page, title);
+  const combo = (name: string) => dialog.getByRole('combobox', { name, exact: true });
+  const named = {
+    dialog,
+    part: combo('Part'),
+    ...(withVoice ? { voice: combo('Voice') } : {}),
+    verse: combo('Verse'),
+    earlier: dialog.getByRole('button', { name: 'Move earlier' }),
+    later: dialog.getByRole('button', { name: 'Move later' }),
+    save: dialog.getByRole('button', { name: 'Save lyrics' }),
+    close: dialog.getByRole('button', { name: 'Close without saving' }),
+  };
+  const out: Record<string, unknown> = {};
+  for (const [key, locator] of Object.entries(named)) out[key] = await locator.boundingBox();
+  return out;
+}
+
+for (const viewport of STABLE_VIEWPORTS) {
+  test(`two-parts: Edit lyrics moves nothing across Part and Voice changes at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await scanTinyPage(page);
+    await page.getByRole('button', { name: 'Edit lyrics' }).click();
+    const dialog = editor(page);
+    await expect(dialog).toBeVisible();
+    const part = dialog.getByRole('combobox', { name: 'Part', exact: true });
+    const voice = dialog.getByRole('combobox', { name: 'Voice', exact: true });
+    const verse = dialog.getByRole('combobox', { name: 'Verse', exact: true });
+    await expect(voice).toHaveCount(0);
+    expect((await dialog.boundingBox())!.height).toBe(viewport.dialogHeight);
+
+    if (viewport.width === 320) {
+      // The hidden Voice slot is out of the tab order.
+      await part.focus();
+      await page.keyboard.press('Tab');
+      await expect(verse).toBeFocused();
+    }
+
+    const before = await dialogBoxes(page, 'Two Parts', false);
+    const steps: [string, () => Promise<unknown>][] = [
+      ['Tenor', () => part.selectOption({ label: 'Tenor' })],
+      ['Voice 2', () => voice.selectOption('2')],
+      ['Voice 1', () => voice.selectOption('1')],
+      ['Soprano', () => part.selectOption({ label: 'Soprano' })],
+    ];
+    for (const [name, step] of steps) {
+      await step();
+      if (name === 'Soprano') await expect(voice).toHaveCount(0);
+      else await expect(voice).toBeVisible();
+      expect(await dialogBoxes(page, 'Two Parts', false), name).toEqual(before);
+      expect((await dialog.boundingBox())!.height, name).toBe(viewport.dialogHeight);
+    }
+  });
+
+  test(`Hark: Edit lyrics moves nothing across Verse, Voice and Part changes at ${viewport.width}x${viewport.height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await scanTinyPage(page, HARK, HARK_TITLE);
+    await page.getByRole('button', { name: 'Edit lyrics' }).click();
+    const dialog = editor(page, HARK_TITLE);
+    await expect(dialog).toBeVisible();
+    const part = dialog.getByRole('combobox', { name: 'Part', exact: true });
+    const voice = dialog.getByRole('combobox', { name: 'Voice', exact: true });
+    const verse = dialog.getByRole('combobox', { name: 'Verse', exact: true });
+    await expect(part).toHaveValue('0');
+    await expect(voice).toHaveValue('1');
+    expect((await dialog.boundingBox())!.height).toBe(viewport.dialogHeight);
+
+    const before = await dialogBoxes(page, HARK_TITLE, true);
+    const steps: [string, () => Promise<unknown>][] = [
+      ['Verse 5', () => verse.selectOption('5')],
+      ['Verse 1', () => verse.selectOption('1')],
+      ['Voice 3', () => voice.selectOption('3')],
+      ['Voice 2', () => voice.selectOption('2')],
+      ['second part', () => part.selectOption({ index: 1 })],
+      ['first part', () => part.selectOption({ index: 0 })],
+    ];
+    for (const [name, step] of steps) {
+      await step();
+      expect(await dialogBoxes(page, HARK_TITLE, true), name).toEqual(before);
+      expect((await dialog.boundingBox())!.height, name).toBe(viewport.dialogHeight);
+    }
+  });
+}

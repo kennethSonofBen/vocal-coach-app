@@ -373,3 +373,48 @@ describe('LyricEditor: moving syllables', () => {
     expect(screen.queryByRole('button', { name: 'Move earlier' })).not.toBeInTheDocument();
   });
 });
+
+describe('LyricEditor: stable layout (VC-050)', () => {
+  const row = () => dialog().querySelector('.lyric-editor__selects')!;
+  const labels = () =>
+    Array.from(row().children).map((label) => label.firstChild?.textContent?.trim());
+  const voiceSlot = () => row().querySelector<HTMLLabelElement>('.lyric-editor__voice')!;
+  const voiceSelect = () => voiceSlot().querySelector('select')!;
+  const expectHidden = () => {
+    expect(voiceSlot()).toHaveStyle({ visibility: 'hidden' });
+    expect(voiceSlot()).toHaveAttribute('aria-hidden', 'true');
+    expect(voiceSelect()).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: 'Voice' })).toBeNull();
+  };
+  const expectShown = () => {
+    expect(voiceSlot()).not.toHaveStyle({ visibility: 'hidden' });
+    expect(voiceSlot()).not.toHaveAttribute('aria-hidden');
+    expect(voiceSelect()).toBeEnabled();
+    expect(screen.getByRole('combobox', { name: 'Voice' })).toBe(voiceSelect());
+  };
+
+  it('always holds Part, Voice and Verse, in that order, across Part and Voice changes', () => {
+    setup();
+    expect(labels()).toEqual(['Part', 'Voice', 'Verse']);
+    for (const [name, label] of [
+      ['Part', 'Tenor'],
+      ['Voice', '2'],
+      ['Voice', '1'],
+      ['Part', 'Soprano'],
+    ]) {
+      pick(name, label);
+      expect(labels()).toEqual(['Part', 'Voice', 'Verse']);
+    }
+  });
+
+  it('hides and disables the Voice slot for a one-voice part, and shows it for two voices', () => {
+    setup();
+    expectHidden();
+    pick('Part', 'Tenor');
+    expectShown();
+    pick('Voice', '2');
+    expectShown();
+    pick('Part', 'Soprano');
+    expectHidden();
+  });
+});

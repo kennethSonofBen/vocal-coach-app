@@ -77,6 +77,7 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
   const part = parts[partIndex] as LyricPart | undefined;
   const voice = part?.voices.find((v) => v.voice === voiceId);
   const verses = voice?.verses ?? ['1'];
+  const oneVoice = !part || part.voices.length < 2;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -196,18 +197,26 @@ export function LyricEditor({ title, bytes, onSave, onClose }: LyricEditorProps)
                   ))}
                 </select>
               </label>
-              {part && part.voices.length > 1 && (
-                <label>
-                  Voice{' '}
-                  <select value={voiceId} onChange={(e) => pickVoice(e.target.value)}>
-                    {part.voices.map((v) => (
-                      <option key={v.voice} value={v.voice}>
-                        {v.voice}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
+              {/* VC-050: the Voice slot is always laid out so the row never reflows; for a
+                  one-voice part it is invisible, disabled and out of the accessibility tree. */}
+              <label
+                className="lyric-editor__voice"
+                style={oneVoice ? { visibility: 'hidden' } : undefined}
+                aria-hidden={oneVoice ? 'true' : undefined}
+              >
+                Voice{' '}
+                <select
+                  value={voiceId ?? ''}
+                  disabled={oneVoice}
+                  onChange={(e) => pickVoice(e.target.value)}
+                >
+                  {part?.voices.map((v) => (
+                    <option key={v.voice} value={v.voice}>
+                      {v.voice}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label>
                 Verse{' '}
                 <select value={verse} onChange={(e) => setVerse(e.target.value)}>

@@ -647,6 +647,13 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 
+/* VC-050: like Edit notes (VC-043), a fixed height capped to the screen by the backdrop row,
+   and the Voice slot is always laid out (hidden for one-voice parts), so changing the Part,
+   Voice or Verse only changes what scrolls in the body; the move bar and footer never move. */
+.dialog.lyric-editor {
+  height: min(640px, 100%);
+}
+
 .lyric-editor__selects {
   display: flex;
   flex-wrap: wrap;
@@ -658,6 +665,13 @@ input[type='checkbox'] {
   align-items: center;
   gap: 8px;
   font-weight: 600;
+}
+
+/* VC-050: Voice and Verse list digits; tabular figures give every digit the same width, so a
+   select's width doesn't change with its options ("1" vs "1"-"5") in fonts with proportional
+   digits. */
+.lyric-editor__selects select {
+  font-variant-numeric: tabular-nums;
 }
 
 .lyric-bar {
