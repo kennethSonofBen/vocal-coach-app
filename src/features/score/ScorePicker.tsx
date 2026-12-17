@@ -44,6 +44,7 @@ const SAVED_NOTE = 'Your lyric changes are saved.';
 const DETAILS_SAVED_NOTE = 'Your part name and tempo changes are saved.';
 const NOTES_SAVED_NOTE = 'Your note changes are saved.';
 const REVERTED_NOTE = 'Reverted to the original scan.';
+const APPLIED_NOTE = 'Changes applied. Use Download score to keep the edited file.';
 const NOT_SAVED_NOTE =
   'Your changes could not be saved in Recent scans. Use Download .mxl to keep them.';
 
@@ -95,8 +96,15 @@ type EditorKind = 'lyrics' | 'details' | 'notes';
 /** Which dialog is open: an editor, or the "Revert to scan" confirmation (VC-045). */
 type OpenDialog = EditorKind | 'revert';
 
-/** The outcome of the last save: which editor saved, a revert, or that saving failed. */
-type SavedState = EditorKind | 'reverted' | 'failed';
+/** The outcome of the last save: which editor saved, a revert, that saving failed, or an edit
+ * applied to an opened file (VC-048). */
+type SavedState = EditorKind | 'reverted' | 'failed' | 'applied';
+
+/** A score opened with "Open score": its name as picked and its current bytes (VC-048). */
+interface OpenedFile {
+  name: string;
+  bytes: ArrayBuffer;
+}
 
 /** A new Recent scans list to show; undefined `recent` means the list is empty. */
 interface ListUpdate {
@@ -156,8 +164,10 @@ export function ScorePicker({
   const [scanning, setScanning] = useState(false);
   /** True when the loaded score came from a scan. */
   const [scanned, setScanned] = useState(false);
-  /** The loaded scan result, offered as "Download .mxl". */
-  const [scannedFile, setScannedFile] = useState<File>();
+  /** The loaded file, offered as "Download .mxl" for a scan and "Download score" otherwise. */
+  const [currentFile, setCurrentFile] = useState<File>();
+  /** The opened file (name and current bytes), which the editors edit when no scan is loaded. */
+  const [openedFile, setOpenedFile] = useState<OpenedFile>();
   /** Saved scans, newest first; undefined when unavailable or empty. */
   const [recent, setRecent] = useState<SavedScanInfo[]>();
   /** True when the loaded score is a saved scan reused for the same source file. */
@@ -259,10 +269,12 @@ export function ScorePicker({
       update,
       keep,
       savedState,
+      opened,
     }: {
       scanned: boolean;
       file: File;
       entry?: ScanEntry;
+      opened?: OpenedFile;
       reused?: boolean;
       update?: ListUpdate;
       keep?: Keep;
@@ -272,8 +284,9 @@ export function ScorePicker({
     setScore(written);
     setPerformed(unrolled);
     setScanned(fromScan);
-    setScannedFile(fromScan ? file : undefined);
+    setCurrentFile(fromScan || opened ? file : undefined);
     setScanEntry(fromScan ? entry : undefined);
+    setOpenedFile(fromScan ? undefined : opened);
     setReusedNotice(reused);
     setSaved(savedState);
     setEditing(undefined);
@@ -366,6 +379,27 @@ export function ScorePicker({
     void replaceEntry({ id, name, bytes: bytes.slice().buffer, original }, kind);
   };
 
+  /**
+   * Applies edited bytes to the opened file (VC-048): like `replaceEntry` without the store. The
+   * edited file keeps the opened name, and shows with the same part and voice selected.
+   */
+  const applyToFile = async (bytes: Uint8Array) => {
+    if (!openedFile) return;
+    const load = ++loadCount.current;
+    const opened = { name: openedFile.name, bytes: bytes.slice().buffer };
+    const file = new File([opened.bytes], opened.name);
+    const keep = { partId, voice };
+    let prepared: Prepared;
+    try {
+      prepared = await prepare(file);
+    } catch (e) {
+      if (load === loadCount.current) setError(errorMessage(e));
+      return;
+    }
+    if (load !== loadCount.current) return;
+    show(prepared, { scanned: false, file, opened, keep, savedState: 'applied' });
+  };
+
   /** Puts the scan back as it was scanned: the entry is unedited again (no `original`). */
   const revertToScan = () => {
     if (!scanEntry?.original) return;
@@ -390,7 +424,8 @@ export function ScorePicker({
   const saveEditor = (bytes: Uint8Array) => {
     const kind = editing === 'details' || editing === 'notes' ? editing : 'lyrics';
     closeEditor();
-    saveEdited(bytes, kind);
+    if (scanEntry) saveEdited(bytes, kind);
+    else void applyToFile(bytes);
   };
 
   /** "Discard edits": focus moves to "Edit details", since "Revert to scan" turns disabled. */
@@ -406,8 +441,11 @@ export function ScorePicker({
     const load = ++loadCount.current;
     setSaved(undefined);
     try {
+      const bytes = await file.arrayBuffer();
       const prepared = await prepare(file);
-      if (load === loadCount.current) show(prepared, { scanned: false, file });
+      if (load === loadCount.current) {
+        show(prepared, { scanned: false, file, opened: { name: file.name, bytes } });
+      }
     } catch (e) {
       if (load === loadCount.current) setError(errorMessage(e));
     }
@@ -486,6 +524,9 @@ export function ScorePicker({
 
   const selectedPart = score?.parts.find((p) => p.id === partId);
   const voices = selectedPart ? partVoices(selectedPart) : [];
+  /** The bytes the editors edit: the scan's entry, or the opened file. */
+  const editBytes = scanEntry?.bytes ?? openedFile?.bytes;
+  const editTitle = score?.title ?? scanEntry?.name ?? stripExtension(openedFile?.name ?? '');
 
   return (
     <section className="score-picker">
@@ -562,7 +603,9 @@ export function ScorePicker({
                   ? NOTES_SAVED_NOTE
                   : saved === 'reverted'
                     ? REVERTED_NOTE
-                    : SAVED_NOTE}
+                    : saved === 'applied'
+                      ? APPLIED_NOTE
+                      : SAVED_NOTE}
             </p>
           )
         )}
@@ -604,16 +647,16 @@ export function ScorePicker({
       )}
       {score && reusedNotice && <p className="banner banner--warning">{REUSED_NOTICE}</p>}
       {score && scanned && <p className="banner banner--warning">{SCANNED_NOTICE}</p>}
-      {score && scanned && scannedFile && (
+      {score && currentFile && (
         <p className="score-picker__file-actions">
           <button
             type="button"
             className="btn btn--secondary"
-            onClick={() => downloadFile(scannedFile, scannedFile.name)}
+            onClick={() => downloadFile(currentFile, currentFile.name)}
           >
-            Download .mxl
+            {scanned ? 'Download .mxl' : 'Download score'}
           </button>{' '}
-          {scanEntry && (
+          {editBytes && (
             <button
               ref={editButton}
               type="button"
@@ -623,7 +666,7 @@ export function ScorePicker({
               Edit lyrics
             </button>
           )}{' '}
-          {scanEntry && (
+          {editBytes && (
             <button
               ref={detailsButton}
               type="button"
@@ -633,7 +676,7 @@ export function ScorePicker({
               Edit details
             </button>
           )}{' '}
-          {scanEntry && (
+          {editBytes && (
             <button
               ref={notesButton}
               type="button"
@@ -713,18 +756,18 @@ export function ScorePicker({
           )}
         </>
       )}
-      {score && editing === 'details' && scanEntry && (
+      {score && editing === 'details' && editBytes && (
         <ScoreDetailsEditor
-          title={score.title ?? scanEntry.name}
-          bytes={new Uint8Array(scanEntry.bytes)}
+          title={editTitle}
+          bytes={new Uint8Array(editBytes)}
           onSave={saveEditor}
           onClose={closeEditor}
         />
       )}
-      {score && editing === 'notes' && scanEntry && (
+      {score && editing === 'notes' && editBytes && (
         <PitchEditor
-          title={score.title ?? scanEntry.name}
-          bytes={new Uint8Array(scanEntry.bytes)}
+          title={editTitle}
+          bytes={new Uint8Array(editBytes)}
           onSave={saveEditor}
           onClose={closeEditor}
         />
@@ -732,10 +775,10 @@ export function ScorePicker({
       {score && editing === 'revert' && scanEntry?.original && (
         <RevertScanDialog onConfirm={confirmRevert} onCancel={closeEditor} />
       )}
-      {score && editing === 'lyrics' && scanEntry && (
+      {score && editing === 'lyrics' && editBytes && (
         <LyricEditor
-          title={score.title ?? scanEntry.name}
-          bytes={new Uint8Array(scanEntry.bytes)}
+          title={editTitle}
+          bytes={new Uint8Array(editBytes)}
           onSave={saveEditor}
           onClose={closeEditor}
         />

@@ -136,8 +136,6 @@ describe('VC-045: the Revert to scan button', () => {
     openScore(fixture, 'two-parts.musicxml');
     await heading();
     expect(screen.queryByRole('button', { name: 'Revert to scan' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit lyrics' })).toBeNull();
   });
 
   it('turns enabled after a details save, and the entry keeps the scan as original', async () => {

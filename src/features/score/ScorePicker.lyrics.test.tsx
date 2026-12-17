@@ -113,11 +113,12 @@ describe('VC-041: the Edit lyrics button', () => {
     expect(editButton()).toBeInTheDocument();
   });
 
-  it('is not offered for a score opened with Open score', async () => {
+  it('is offered for a score opened with Open score', async () => {
     render(<ScorePicker omrUrl="http://omr.test" scanStore={createMemoryScanStore()} />);
     openScore(fixture, 'two-parts.musicxml');
     await heading();
-    expect(screen.queryByRole('button', { name: 'Edit lyrics' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit lyrics' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revert to scan' })).not.toBeInTheDocument();
   });
 });
 
@@ -334,7 +335,8 @@ describe('VC-041: saving', () => {
     expect(within(slot()).getByRole('status')).toHaveTextContent(SAVED);
     openScore(fixture, 'two-parts.musicxml');
     await waitFor(() => expect(within(slot()).queryByRole('status')).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Edit lyrics' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revert to scan' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Download .mxl' })).not.toBeInTheDocument();
   });
 
   it.each([

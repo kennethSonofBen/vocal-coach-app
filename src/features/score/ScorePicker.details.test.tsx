@@ -94,12 +94,12 @@ describe('VC-044: the Edit details button', () => {
     expect(detailsButton()).toBeInTheDocument();
   });
 
-  it('is not offered for a score opened with Open score', async () => {
+  it('is offered for a score opened with Open score', async () => {
     render(<ScorePicker omrUrl="http://omr.test" scanStore={createMemoryScanStore()} />);
     openScore(fixture, 'two-parts.musicxml');
     await heading();
-    expect(screen.queryByRole('button', { name: 'Edit details' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit lyrics' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit details' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revert to scan' })).toBeNull();
   });
 
   it('opens the dialog, focuses the first name, and gives focus back to Edit details', async () => {

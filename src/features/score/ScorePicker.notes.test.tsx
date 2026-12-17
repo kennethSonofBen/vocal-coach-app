@@ -92,14 +92,14 @@ describe('VC-043: the Edit notes button', () => {
     expect(notesButton()).toBeInTheDocument();
   });
 
-  it('is not offered for a score opened with Open score', async () => {
+  it('is offered for a score opened with Open score', async () => {
     render(<ScorePicker omrUrl="http://omr.test" scanStore={createMemoryScanStore()} />);
     fireEvent.change(screen.getByLabelText('Open score'), {
       target: { files: [new File([fixture], 'two-parts.musicxml')] },
     });
     await heading();
-    expect(screen.queryByRole('button', { name: 'Edit notes' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit lyrics' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit notes' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revert to scan' })).toBeNull();
   });
 
   it('opens the dialog, focuses the first Step, and gives focus back to Edit notes', async () => {
