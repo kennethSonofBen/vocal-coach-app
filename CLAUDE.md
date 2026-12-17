@@ -20,6 +20,13 @@ Scripts (`npm run <name>`):
 
 A Claude Code hook in `.claude/settings.json` (`SubagentStop`) runs `scripts/format-hook.sh`, which runs `npm run format` whenever a subagent stops. It is a no-op before `npm install` and never blocks the agent.
 
+## Running locally
+
+"Open the app locally" means both the app and the OMR scanning service, so "Scan sheet music" works:
+
+1. Start the OMR service from `omr-service/` (see its README) on `http://localhost:4319`, or reuse one that is already running. On Kenny's laptop Audiveris is at `/opt/audiveris/bin/Audiveris` (not on the PATH).
+2. Start the app with `VITE_OMR_URL=http://localhost:4319 npm run dev` and check that the service's health check answers.
+
 ## Layout (target)
 
 - `src/audio/`: mic capture and pitch detection, pure functions where possible
