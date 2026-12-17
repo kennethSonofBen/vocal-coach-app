@@ -187,15 +187,22 @@ describe('VC-052 LyricEditor: editing and saving lines', () => {
 
   it('Save writes the file as VC-041 does', async () => {
     const bytes = await readHark();
-    const { onSave } = setup(bytes, 'P2~upper');
-    type('Bar 1, note 1, A3', 'Hark!');
-    fireEvent.click(button('Save lyrics'));
-    const source = readMusicXmlFile(bytes);
-    applyLyricEdits(source.doc, [
-      { partId: 'P2', voice: '1', verse: '1', slot: 0, value: 'Hark!' },
-    ]);
-    expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0][0]).toEqual(writeMusicXmlFile(source, source.doc));
+    // The zip headers hold a modification time, so fix the clock for both writes.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 17, 12, 0, 0));
+      const { onSave } = setup(bytes, 'P2~upper');
+      type('Bar 1, note 1, A3', 'Hark!');
+      fireEvent.click(button('Save lyrics'));
+      const source = readMusicXmlFile(bytes);
+      applyLyricEdits(source.doc, [
+        { partId: 'P2', voice: '1', verse: '1', slot: 0, value: 'Hark!' },
+      ]);
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(onSave.mock.calls[0][0]).toEqual(writeMusicXmlFile(source, source.doc));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('Save with only untouched borrowed fields writes no lyric', () => {
