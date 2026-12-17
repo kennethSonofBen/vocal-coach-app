@@ -5,6 +5,7 @@ import hymn from '../../e2e/fixtures/hymn-shared-lyrics.musicxml?raw';
 import satb from '../../e2e/fixtures/satb-two-staves.musicxml?raw';
 import twoParts from './fixtures/two-parts.musicxml?raw';
 import { buildTempoMap } from '../audio/tempoMap.ts';
+import { loadScoreFile } from './loadScoreFile.ts';
 import {
   beatAt,
   breathBeat,
@@ -897,5 +898,24 @@ describe('breathNotes', () => {
         expect(n.startQuarter < p.toQuarter && end > p.fromQuarter).toBe(false);
       }
     }
+  });
+});
+
+// The app's tsconfig has no Node types; Vitest runs in Node (from the project root), so load
+// node:fs untyped.
+const NODE_FS = 'node:fs';
+
+describe('VC-054: Hark Alto', () => {
+  it('the breath after "rise," is at 39.5-40 (verse 4 "wer," no longer starts a syllable at 39)', async () => {
+    const fs = (await import(/* @vite-ignore */ NODE_FS)) as {
+      readFileSync: (path: string) => Uint8Array;
+    };
+    const bytes = fs.readFileSync('e2e/fixtures/hark-herald-scan.mxl');
+    const file = new File([bytes as BlobPart], 'hark-herald-scan.mxl');
+    const score = unrollScore(splitVoiceParts(shareLyrics(await loadScoreFile(file))));
+    const { points, syllables } = fixturePoints(score, 'Alto');
+    const rise = points.find((p) => syllables[p.afterSyllable].text === 'rise,')!;
+    expect([rise.fromQuarter, rise.toQuarter]).toEqual([39.5, 40]);
+    expect(syllables.some((s) => s.text === 'wer,')).toBe(false);
   });
 });

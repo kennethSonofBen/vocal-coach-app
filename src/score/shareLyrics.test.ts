@@ -646,7 +646,10 @@ const loadHark = async () => {
 /** Lines of the part's verse-`verse` syllables, joined with " / ". */
 const verseLines = (s: Score, name: string, verse = '1') => {
   const p = s.parts.find((q) => q.name === name)!;
-  const notes = p.notes.map((n) => ({ ...n, lyrics: n.lyrics.filter((l) => l.verse === verse) }));
+  const notes = p.notes.map((n) => ({
+    ...n,
+    lyrics: n.lyrics.filter((l) => l.verse === verse).map((l) => ({ ...l, verse: '1' })),
+  }));
   const syllables = lyricSyllables(notes, s.measures);
   return lyricLines(syllables)
     .map((line) => line.words.map((w) => w.map((i) => syllables[i].text).join('')).join(' '))
